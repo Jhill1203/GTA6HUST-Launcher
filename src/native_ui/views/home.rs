@@ -234,6 +234,34 @@ impl HomeView {
                     state.navigate(Route::Runners);
                 }
 
+                // Target Display pill (only painted when horizontal space allows zero overlap)
+                let disp_pill_text = state.monitors.hero_pill_label();
+                let disp_dot = if state.monitors.target_game_monitor.is_some() {
+                    theme::ACCENT_PINK
+                } else {
+                    theme::ACCENT_TEAL
+                };
+                if runner_pill_r.right() + 260.0 < hero_rect.right() - 190.0 {
+                    let disp_pill_r = paint_glass_pill(
+                        painter,
+                        Pos2::new(runner_pill_r.right() + 8.0, pill_y),
+                        disp_dot,
+                        &disp_pill_text,
+                        false,
+                    );
+                    let disp_resp = ui.interact(
+                        disp_pill_r,
+                        ui.scope_id().with("hero_monitor_pill"),
+                        Sense::click(),
+                    );
+                    if disp_resp.hovered() {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    if disp_resp.clicked() {
+                        state.navigate_to_subtab(Route::Graphics, "display");
+                    }
+                }
+
                 let (status_dot, status_lbl) = if running {
                     let s = match state.game_state.pid {
                         Some(pid) => format!("Running · PID {pid}"),
@@ -390,6 +418,153 @@ impl HomeView {
                             }
                         });
                     });
+
+                    // Compact Display Target & 1-Click Monitor Swap Strip
+                    ui.add_space(8.0);
+                    ui.separator();
+                    ui.add_space(6.0);
+
+                    let monitors = state.monitors.monitors.clone();
+                    let multi_mon = monitors.len() > 1;
+                    let target_explicit = state.monitors.target_game_monitor.clone();
+                    let has_live_hwnd = state.monitors.live_game_hwnd.is_some();
+                    let target_combo_lbl = state.monitors.short_target_label();
+
+                    let mut set_mon: Option<Option<String>> = None;
+                    let mut do_swap_game = false;
+                    let mut do_move_live = false;
+                    let mut do_swap_launcher = false;
+                    let mut open_display_layout = false;
+
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
+
+                        ui.label(
+                            RichText::new("Target Display")
+                                .font(theme::font_semibold(11.5))
+                                .color(theme::TEXT_SECONDARY),
+                        );
+
+                        egui::ComboBox::from_id_salt("home_target_monitor_combo")
+                            .width(235.0)
+                            .selected_text(target_combo_lbl)
+                            .show_ui(ui, |ui| {
+                                if ui
+                                    .selectable_label(
+                                        target_explicit.is_none(),
+                                        "Primary Display (Auto)",
+                                    )
+                                    .clicked()
+                                {
+                                    set_mon = Some(None);
+                                }
+                                for m in &monitors {
+                                    let hz = if m.refresh_hz > 1 {
+                                        format!(" · {} Hz", m.refresh_hz)
+                                    } else {
+                                        String::new()
+                                    };
+                                    let prim = if m.is_primary { " [Primary]" } else { "" };
+                                    let lbl = format!(
+                                        "#{} · {} ({}x{}{hz}){prim}",
+                                        m.index + 1,
+                                        m.friendly_name,
+                                        m.width,
+                                        m.height
+                                    );
+                                    let selected = target_explicit
+                                        .as_deref()
+                                        .is_some_and(|d| d.eq_ignore_ascii_case(&m.device_name));
+                                    if ui.selectable_label(selected, lbl).clicked() {
+                                        if m.is_primary {
+                                            set_mon = Some(None);
+                                        } else {
+                                            set_mon = Some(Some(m.device_name.clone()));
+                                        }
+                                    }
+                                }
+                            });
+
+                        let swap_resp = ui
+                            .add_enabled(
+                                multi_mon,
+                                egui::Button::new(
+                                    RichText::new("Swap Monitor")
+                                        .font(theme::font_semibold(12.0))
+                                        .color(if multi_mon {
+                                            BadgeTone::Teal.accent()
+                                        } else {
+                                            theme::TEXT_MUTED
+                                        }),
+                                )
+                                .fill(if multi_mon {
+                                    BadgeTone::Teal.fill()
+                                } else {
+                                    theme::BG_SURFACE_2
+                                })
+                                .stroke(Stroke::new(
+                                    1.0,
+                                    if multi_mon {
+                                        BadgeTone::Teal.border()
+                                    } else {
+                                        theme::BORDER_SUBTLE
+                                    },
+                                ))
+                                .corner_radius(CornerRadius::same(7)),
+                            )
+                            .on_hover_text(if multi_mon {
+                                "Cycle game target to the next connected monitor (and move the live game window if running)"
+                            } else {
+                                "Single display detected — connect a 2nd monitor to enable 1-click monitor swapping"
+                            });
+                        if swap_resp.clicked() {
+                            do_swap_game = true;
+                        }
+
+                        if has_live_hwnd
+                            && widgets::accent_button(ui, "Move Live Game", BadgeTone::Pink)
+                                .on_hover_text("Snap the running GTA VI window onto the selected target display")
+                                .clicked()
+                        {
+                            do_move_live = true;
+                        }
+
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if widgets::ghost_button(ui, "Display Map ->")
+                                .on_hover_text("Open interactive Monitor Topology Map in Graphics Studio -> Display & HDR")
+                                .clicked()
+                            {
+                                open_display_layout = true;
+                            }
+                            let win_btn_lbl = if multi_mon {
+                                "Swap Window Monitor"
+                            } else {
+                                "Center Window"
+                            };
+                            if widgets::secondary_button(ui, win_btn_lbl)
+                                .on_hover_text("Move this Launcher window to the next connected monitor")
+                                .clicked()
+                            {
+                                do_swap_launcher = true;
+                            }
+                        });
+                    });
+
+                    if let Some(dev_opt) = set_mon {
+                        state.set_game_monitor(dev_opt.as_deref());
+                    }
+                    if do_swap_game {
+                        state.swap_game_monitor(true);
+                    }
+                    if do_move_live {
+                        state.move_live_game_monitor(None, false);
+                    }
+                    if do_swap_launcher {
+                        state.move_launcher_window_monitor(None, true);
+                    }
+                    if open_display_layout {
+                        state.navigate_to_subtab(Route::Graphics, "display");
+                    }
                 });
         });
     }

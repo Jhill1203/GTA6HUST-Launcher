@@ -1,6 +1,7 @@
 pub mod ansi;
 pub mod bridge;
 pub mod modals;
+pub mod monitor_map;
 pub mod state;
 pub mod theme;
 pub mod views;
@@ -15,7 +16,8 @@ use crate::ipc::dispatch::AppContext;
 use crate::ipc::protocol::HostEvent;
 use crate::native_ui::bridge::RpcClient;
 use crate::native_ui::state::{
-    DiffConfirmContext, DiffConfirmRequest, LaunchMode, Route, SharedAppState,
+    DiffConfirmContext, DiffConfirmRequest, LaunchMode, MonitorStateSnapshot, Route,
+    SharedAppState,
 };
 use crate::native_ui::views::LauncherView;
 use crate::native_ui::views::controls::ControlsView;
@@ -142,6 +144,7 @@ impl LauncherApp {
             self.state.app_ctx.hwnd_raw.store(hwnd, Ordering::Relaxed);
             window::apply_dark_vice_titlebar_hwnd(hwnd);
             self.key_capture = HwndKeyCapture::install(hwnd, self.state.app_ctx.emitter.clone());
+            self.state.refresh_monitors();
         }
     }
 
@@ -300,6 +303,14 @@ impl LauncherApp {
                     {
                         self.state.active_runner_spec = Some(spec);
                     }
+                }
+            }
+            "monitors_changed" => {
+                if let Some(snap) = MonitorStateSnapshot::parse_from_value(payload) {
+                    self.state.prefs.target_game_monitor = snap.target_game_monitor.clone();
+                    self.state.monitors = snap;
+                } else {
+                    self.state.refresh_monitors();
                 }
             }
             _ => {}
@@ -603,6 +614,134 @@ impl LauncherApp {
                         }
                     }
                 }
+                "global:monitors_list" => {
+                    if let Ok(ref val) = msg.result {
+                        if let Some(snap) = MonitorStateSnapshot::parse_from_value(val) {
+                            self.state.prefs.target_game_monitor = snap.target_game_monitor.clone();
+                            self.state.monitors = snap;
+                        }
+                    }
+                }
+                "global:monitors_set" => match &msg.result {
+                    Ok(val) => {
+                        if let Some(snap) = MonitorStateSnapshot::parse_from_value(val) {
+                            self.state.prefs.target_game_monitor = snap.target_game_monitor.clone();
+                            let label = snap.short_target_label();
+                            self.state.monitors = snap;
+                            self.state.push_toast(
+                                BadgeTone::Teal,
+                                "Target Display Saved",
+                                format!("Grand Theft Auto VI will target {label}."),
+                            );
+                        }
+                    }
+                    Err(err) => {
+                        self.state.push_toast(
+                            BadgeTone::Crimson,
+                            "Display Selection Failed",
+                            &err.message,
+                        );
+                    }
+                },
+                "global:monitors_swap" => match &msg.result {
+                    Ok(val) => {
+                        let moved_live = val
+                            .get("moved_live_game")
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(false);
+                        if let Some(snap) = MonitorStateSnapshot::parse_from_value(val) {
+                            self.state.prefs.target_game_monitor = snap.target_game_monitor.clone();
+                            let multi = snap.is_multi_monitor();
+                            let label = snap.short_target_label();
+                            self.state.monitors = snap;
+                            if !multi {
+                                self.state.push_toast(
+                                    BadgeTone::Neutral,
+                                    "Single Display Connected",
+                                    format!("Active target: {label}. Connect a 2nd monitor to cycle displays."),
+                                );
+                            } else if moved_live {
+                                self.state.push_toast(
+                                    BadgeTone::Pink,
+                                    "Swapped & Moved Live Game",
+                                    format!("Target switched to {label} and moved active game window."),
+                                );
+                            } else {
+                                self.state.push_toast(
+                                    BadgeTone::Teal,
+                                    "Swapped Game Monitor",
+                                    format!("Next launch target: {label}."),
+                                );
+                            }
+                        }
+                    }
+                    Err(err) => {
+                        self.state.push_toast(
+                            BadgeTone::Crimson,
+                            "Monitor Swap Failed",
+                            &err.message,
+                        );
+                    }
+                },
+                "global:monitors_move_game" => match &msg.result {
+                    Ok(val) => {
+                        let to_dev = val
+                            .get("to_device")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("target display");
+                        let nice = self
+                            .state
+                            .monitors
+                            .monitor_by_device(to_dev)
+                            .map(|m| format!("#{} {}", m.index + 1, m.friendly_name))
+                            .unwrap_or_else(|| to_dev.to_string());
+                        self.state.push_toast(
+                            BadgeTone::Pink,
+                            "Moved Live Game Window",
+                            format!("Snapped Grand Theft Auto VI onto {nice}."),
+                        );
+                        self.state.refresh_monitors();
+                    }
+                    Err(err) => {
+                        self.state.push_toast(
+                            BadgeTone::Crimson,
+                            "Move Game Window Failed",
+                            &err.message,
+                        );
+                    }
+                },
+                "global:monitors_move_launcher" => match &msg.result {
+                    Ok(val) => {
+                        let to_dev = val
+                            .get("to_device")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("display");
+                        let nice = self
+                            .state
+                            .monitors
+                            .monitor_by_device(to_dev)
+                            .map(|m| format!("#{} {}", m.index + 1, m.friendly_name))
+                            .unwrap_or_else(|| to_dev.to_string());
+                        let title = if self.state.monitors.is_multi_monitor() {
+                            "Launcher Window Moved"
+                        } else {
+                            "Launcher Re-Centered"
+                        };
+                        self.state.push_toast(
+                            BadgeTone::Teal,
+                            title,
+                            format!("Positioned launcher window on {nice}."),
+                        );
+                        self.state.refresh_monitors();
+                    }
+                    Err(err) => {
+                        self.state.push_toast(
+                            BadgeTone::Crimson,
+                            "Move Launcher Failed",
+                            &err.message,
+                        );
+                    }
+                },
                 _ => {}
             }
 
@@ -998,6 +1137,80 @@ impl LauncherApp {
                         self.state.console_drawer.open = !self.state.console_drawer.open;
                     }
 
+                    ui.add_space(5.0);
+
+                    // Compact Display Target + 1-click Launcher Monitor Swap strip
+                    Frame::new()
+                        .fill(theme::BG_SURFACE_1)
+                        .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                        .corner_radius(CornerRadius::same(7))
+                        .inner_margin(Margin::symmetric(8, 5))
+                        .show(ui, |ui| {
+                            ui.set_min_width(ui.available_width());
+                            let disp_short = self
+                                .state
+                                .monitors
+                                .effective_target()
+                                .map(|m| format!("Disp #{} · {}p", m.index + 1, m.height))
+                                .unwrap_or_else(|| "Disp #1".to_string());
+                            let disp_hover = format!(
+                                "Target Display: {}\nClick to open Display & Monitor Target layout in Graphics Studio.",
+                                self.state.monitors.short_target_label()
+                            );
+                            ui.horizontal(|ui| {
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        let swap_tip = if self.state.monitors.is_multi_monitor() {
+                                            "Move Launcher window to next connected display"
+                                        } else {
+                                            "Re-center Launcher window on current display"
+                                        };
+                                        if ui
+                                            .add(
+                                                egui::Button::new(
+                                                    RichText::new("Swap Win")
+                                                        .font(theme::font_semibold(10.5))
+                                                        .color(theme::ACCENT_TEAL),
+                                                )
+                                                .fill(BadgeTone::Teal.fill())
+                                                .stroke(Stroke::new(1.0, BadgeTone::Teal.border()))
+                                                .corner_radius(CornerRadius::same(5)),
+                                            )
+                                            .on_hover_text(swap_tip)
+                                            .clicked()
+                                        {
+                                            self.state.move_launcher_window_monitor(None, true);
+                                        }
+
+                                        ui.with_layout(
+                                            egui::Layout::left_to_right(egui::Align::Center),
+                                            |ui| {
+                                                if ui
+                                                    .add(
+                                                        egui::Button::new(
+                                                            RichText::new(disp_short)
+                                                                .font(theme::font_mono(10.5))
+                                                                .color(theme::TEXT_SECONDARY),
+                                                        )
+                                                        .fill(Color32::TRANSPARENT)
+                                                        .stroke(Stroke::NONE),
+                                                    )
+                                                    .on_hover_text(disp_hover)
+                                                    .clicked()
+                                                {
+                                                    self.state.navigate_to_subtab(
+                                                        Route::Graphics,
+                                                        "display",
+                                                    );
+                                                }
+                                            },
+                                        );
+                                    },
+                                );
+                            });
+                        });
+
                     ui.add_space(6.0);
 
                     // Pinned Primary Play CTA
@@ -1311,10 +1524,13 @@ impl LauncherApp {
 
         let shader_ready = !self.state.shader_rebuild.open
             || self.state.shader_rebuild.status.is_some();
+        let monitors_ready = self.state.monitors.loaded
+            || !matches!(self.state.active_route, Route::Home | Route::Graphics);
         let hydrated = self.state.cover_art_loaded
             && self.state.preflight.is_some()
             && self.state.view_ready_for_screenshot
-            && shader_ready;
+            && shader_ready
+            && monitors_ready;
         if hydrated {
             self.screenshot_ready_frames += 1;
         }

@@ -4,6 +4,7 @@ use crate::core::prefs::LauncherPrefs;
 use crate::ipc::dispatch::AppContext;
 use crate::native_ui::bridge::RpcClient;
 use crate::native_ui::widgets::BadgeTone;
+use crate::services::monitors::MonitorInfo;
 use crate::services::runners::ResolvedRunnerSpec;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, VecDeque};
@@ -285,6 +286,116 @@ impl Default for ShaderRebuildState {
     }
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct MonitorStateSnapshot {
+    pub monitors: Vec<MonitorInfo>,
+    pub target_game_monitor: Option<String>,
+    pub effective_target_device: Option<String>,
+    pub launcher_monitor_device: Option<String>,
+    pub live_game_running: bool,
+    pub live_game_monitor: Option<String>,
+    pub live_game_hwnd: Option<isize>,
+    pub loaded: bool,
+}
+
+impl MonitorStateSnapshot {
+    pub fn parse_from_value(val: &Value) -> Option<Self> {
+        let monitors_val = val.get("monitors")?;
+        let monitors: Vec<MonitorInfo> = serde_json::from_value(monitors_val.clone()).ok()?;
+        Some(Self {
+            monitors,
+            target_game_monitor: val
+                .get("target_game_monitor")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string()),
+            effective_target_device: val
+                .get("effective_target_device")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string()),
+            launcher_monitor_device: val
+                .get("launcher_monitor_device")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string()),
+            live_game_running: val
+                .get("live_game_running")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+            live_game_monitor: val
+                .get("live_game_monitor")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string()),
+            live_game_hwnd: val.get("live_game_hwnd").and_then(|v| v.as_i64()).map(|n| n as isize),
+            loaded: true,
+        })
+    }
+
+    pub fn is_multi_monitor(&self) -> bool {
+        self.monitors.len() > 1
+    }
+
+    pub fn effective_target(&self) -> Option<&MonitorInfo> {
+        if let Some(ref dev) = self.effective_target_device {
+            if let Some(m) = self
+                .monitors
+                .iter()
+                .find(|m| m.device_name.eq_ignore_ascii_case(dev))
+            {
+                return Some(m);
+            }
+        }
+        self.monitors
+            .iter()
+            .find(|m| m.is_primary)
+            .or_else(|| self.monitors.first())
+    }
+
+    pub fn monitor_by_device(&self, device: &str) -> Option<&MonitorInfo> {
+        self.monitors
+            .iter()
+            .find(|m| m.device_name.eq_ignore_ascii_case(device))
+    }
+
+    pub fn short_target_label(&self) -> String {
+        let Some(m) = self.effective_target() else {
+            return "Primary Display".to_string();
+        };
+        let num = m.index + 1;
+        let hz = if m.refresh_hz > 1 {
+            format!(" · {} Hz", m.refresh_hz)
+        } else {
+            String::new()
+        };
+        if m.is_primary && self.target_game_monitor.is_none() {
+            format!("#{num} Primary ({}x{}{hz})", m.width, m.height)
+        } else {
+            format!("#{num} {} ({}x{}{hz})", truncate_label(&m.friendly_name, 18), m.width, m.height)
+        }
+    }
+
+    pub fn hero_pill_label(&self) -> String {
+        let Some(m) = self.effective_target() else {
+            return "Display: Primary".to_string();
+        };
+        let num = m.index + 1;
+        let suffix = if m.is_primary { "Primary" } else { "Target" };
+        if m.refresh_hz > 1 {
+            format!("Display #{num} · {}x{} {}Hz ({suffix})", m.width, m.height, m.refresh_hz)
+        } else {
+            format!("Display #{num} · {}x{} ({suffix})", m.width, m.height)
+        }
+    }
+}
+
+fn truncate_label(s: &str, max_chars: usize) -> String {
+    let mut chars = s.chars();
+    let collected: String = chars.by_ref().take(max_chars).collect();
+    if chars.next().is_some() {
+        format!("{collected}...")
+    } else {
+        collected
+    }
+}
+
 pub struct SharedAppState {
     pub active_route: Route,
     pub pending_route: Option<Route>,
@@ -298,6 +409,7 @@ pub struct SharedAppState {
     pub active_runner: Option<Value>,
     pub active_runner_spec: Option<ResolvedRunnerSpec>,
     pub prefs: LauncherPrefs,
+    pub monitors: MonitorStateSnapshot,
 
     // Global alerts & interactive states
     pub dirty_drafts: BTreeMap<Route, DirtyDraft>,
@@ -353,6 +465,7 @@ impl SharedAppState {
             active_runner: None,
             active_runner_spec: None,
             prefs,
+            monitors: MonitorStateSnapshot::default(),
             dirty_drafts: BTreeMap::new(),
             nav_badges: NavBadgeCounts::default(),
             console_drawer: ConsoleLogState::default(),
@@ -454,6 +567,50 @@ impl SharedAppState {
             "global:active_runner",
             "runners:get_active_spec",
             json!({ "console": self.console_tier.as_str() }),
+        );
+        self.refresh_monitors();
+    }
+
+    pub fn refresh_monitors(&self) {
+        self.rpc
+            .call("global:monitors_list", "monitors:list", json!({}));
+    }
+
+    pub fn set_game_monitor(&self, device_name: Option<&str>) {
+        self.rpc.call(
+            "global:monitors_set",
+            "monitors:set_game_monitor",
+            json!({ "device_name": device_name }),
+        );
+    }
+
+    pub fn swap_game_monitor(&self, also_move_live: bool) {
+        self.rpc.call(
+            "global:monitors_swap",
+            "monitors:swap_game_monitor",
+            json!({ "also_move_live": also_move_live }),
+        );
+    }
+
+    pub fn move_live_game_monitor(&self, device_name: Option<&str>, swap_next: bool) {
+        self.rpc.call(
+            "global:monitors_move_game",
+            "monitors:move_live_game",
+            json!({
+                "device_name": device_name,
+                "swap_next": swap_next,
+            }),
+        );
+    }
+
+    pub fn move_launcher_window_monitor(&self, device_name: Option<&str>, swap_next: bool) {
+        self.rpc.call(
+            "global:monitors_move_launcher",
+            "monitors:move_launcher_window",
+            json!({
+                "device_name": device_name,
+                "swap_next": swap_next,
+            }),
         );
     }
 

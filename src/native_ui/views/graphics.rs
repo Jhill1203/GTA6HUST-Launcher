@@ -131,7 +131,7 @@ impl GraphicsSubTab {
 
     fn from_str_opt(s: &str) -> Option<Self> {
         match s.trim().to_ascii_lowercase().as_str() {
-            "display" | "hdr" => Some(GraphicsSubTab::Display),
+            "display" | "hdr" | "monitors" | "monitor" => Some(GraphicsSubTab::Display),
             "upscaling" | "dlss" | "fg" => Some(GraphicsSubTab::Upscaling),
             "camera" | "postfx" | "world" => Some(GraphicsSubTab::Camera),
             "textures" | "shadows" => Some(GraphicsSubTab::Textures),
@@ -342,6 +342,7 @@ impl GraphicsView {
             .rpc
             .call("gfx:presets", "graphics:list_presets", json!({}));
         state.rpc.call("gfx:prefs", "app:get_prefs", json!({}));
+        state.refresh_monitors();
     }
 
     fn classify_tab(s: &SchemaSetting) -> GraphicsSubTab {
@@ -3177,6 +3178,12 @@ impl LauncherView for GraphicsView {
                         GraphicsSubTab::LaunchEnv => self.render_launch_env_tab(ui, state),
                         GraphicsSubTab::Engine => self.render_engine_quality_tab(ui, state),
                         tab => {
+                            if tab == GraphicsSubTab::Display {
+                                crate::native_ui::monitor_map::render_monitor_topology_card(
+                                    ui, state,
+                                );
+                                ui.add_space(10.0);
+                            }
                             if tab == GraphicsSubTab::Upscaling {
                                 self.render_upscaling_header(ui, state);
                             }
