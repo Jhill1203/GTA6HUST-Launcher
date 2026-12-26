@@ -23,7 +23,29 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 raw-window-handle = "0.6"
 rfd = "0.18"
 
+# Serialization, concurrency, crypto, archives & PE inspection
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+crossbeam-channel = "0.5"
+chrono = { version = "0.4", features = ["serde", "clock"] }
+sha2 = "0.11"
+hex = "0.4"
+zip = { version = "9.10", default-features = false, features = [
+    "deflate",
+    "deflate64",
+    "bzip2",
+    "zstd-rs",
+    "time",
+] }
+sevenz-rust2 = "0.30"
+pelite = "0.10"
+walkdir = "2.5"
+regex = "1"
+thiserror = "2.0"
+anyhow = "1.0"
+
 # Native Win32 APIs (pinned single windows 0.62 / windows-sys 0.61 graph)
+[target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
@@ -52,28 +74,16 @@ windows-sys = { version = "0.61", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
-# Serialization, concurrency, crypto, archives & PE inspection
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
-crossbeam-channel = "0.5"
-chrono = { version = "0.4", features = ["serde", "clock"] }
-sha2 = "0.11"
-hex = "0.4"
-zip = { version = "9.10", default-features = false, features = [
-    "deflate",
-    "deflate64",
-    "bzip2-rs",
-    "zstd-rs",
-    "time",
+# Native Linux display backends (X11 + Wayland + fallback fonts) & POSIX syscalls
+[target.'cfg(target_os = "linux")'.dependencies]
+eframe = { version = "0.38", default-features = false, features = [
+    "x11",
+    "wayland",
+    "default_fonts",
 ] }
-sevenz-rust2 = "0.30"
-pelite = "0.10"
-walkdir = "2.5"
-regex = "1"
-thiserror = "2.0"
-anyhow = "1.0"
+libc = "0.2"
 
-[build-dependencies]
+[target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
 
 [dev-dependencies]

@@ -1,11 +1,17 @@
 use crate::ipc::protocol::{ApiError, ApiResult};
+#[cfg(windows)]
 use sha2::{Digest, Sha256};
 use std::cmp::Ordering;
+#[cfg(windows)]
 use std::ffi::c_void;
+#[cfg(windows)]
 use std::io::Write;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, ToSocketAddrs};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
+use std::sync::atomic::AtomicBool;
+#[cfg(windows)]
+use std::sync::atomic::Ordering as AtomicOrdering;
+#[cfg(windows)]
 use windows::Win32::Networking::WinHttp::{
     WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_ADDREQ_FLAG_ADD, WINHTTP_ADDREQ_FLAG_REPLACE,
     WINHTTP_ENABLE_SSL_REVOCATION, WINHTTP_FLAG_REFRESH, WINHTTP_FLAG_SECURE,
@@ -19,8 +25,11 @@ use windows::Win32::Networking::WinHttp::{
     WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetOption,
     WinHttpSetTimeouts,
 };
+#[cfg(windows)]
 use windows::Win32::UI::Shell::ShellExecuteW;
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+#[cfg(windows)]
 use windows_core::PCWSTR;
 
 pub const DEFAULT_TIMEOUT_MS: u32 = 6_000;
@@ -52,8 +61,10 @@ pub struct ParsedHttpsUrl {
     pub path_and_query: String,
 }
 
+#[cfg(windows)]
 struct WinHttpHandle(*mut c_void);
 
+#[cfg(windows)]
 impl WinHttpHandle {
     fn new(raw: *mut c_void, context: &str) -> ApiResult<Self> {
         if raw.is_null() {
@@ -68,6 +79,7 @@ impl WinHttpHandle {
     }
 }
 
+#[cfg(windows)]
 impl Drop for WinHttpHandle {
     fn drop(&mut self) {
         if !self.0.is_null() {
@@ -79,6 +91,7 @@ impl Drop for WinHttpHandle {
     }
 }
 
+#[cfg(windows)]
 fn to_wide_null(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
@@ -432,7 +445,9 @@ pub fn resolve_redirect_url(current: &ParsedHttpsUrl, raw_location: &str) -> Api
     Ok(candidate)
 }
 
-/// Safely opens a strictly validated `https://` URL in the user's default browser via `ShellExecuteW`.
+/// Safely opens a strictly validated `https://` URL in the user's default browser
+/// (Windows: `ShellExecuteW`, Linux: `xdg-open`).
+#[cfg(windows)]
 pub fn open_https_url_in_browser(url: &str) -> ApiResult<()> {
     let trimmed = url.trim();
     validate_https_url(trimmed)?;
@@ -458,6 +473,12 @@ pub fn open_https_url_in_browser(url: &str) -> ApiResult<()> {
     }
 }
 
+#[cfg(not(windows))]
+pub fn open_https_url_in_browser(url: &str) -> ApiResult<()> {
+    crate::core::linux_compat::http::open_https_url_in_browser(url)
+}
+
+#[cfg(windows)]
 fn configure_hardened_session(session: *mut c_void, timeout_ms: u32) -> ApiResult<()> {
     let timeout = timeout_ms.clamp(500, 120_000) as i32;
     unsafe {
@@ -496,6 +517,7 @@ fn configure_hardened_session(session: *mut c_void, timeout_ms: u32) -> ApiResul
     Ok(())
 }
 
+#[cfg(windows)]
 fn configure_hardened_request(request: *mut c_void, timeout_ms: u32) {
     let timeout = timeout_ms.clamp(500, 120_000) as i32;
     unsafe {
@@ -510,15 +532,18 @@ fn configure_hardened_request(request: *mut c_void, timeout_ms: u32) {
     }
 }
 
+#[cfg(windows)]
 fn is_redirect_status(status: u16) -> bool {
     matches!(status, 301 | 302 | 303 | 307 | 308)
 }
 
+#[cfg(windows)]
 fn header_safe_across_origin(name: &str) -> bool {
     let low = name.trim().to_ascii_lowercase();
     !matches!(low.as_str(), "authorization" | "cookie" | "proxy-authorization")
 }
 
+#[cfg(windows)]
 struct OpenedHttpRequest {
     _session: WinHttpHandle,
     _connect: WinHttpHandle,
@@ -528,6 +553,7 @@ struct OpenedHttpRequest {
     etag: Option<String>,
 }
 
+#[cfg(windows)]
 fn open_https_request_with_redirects(
     method: &str,
     initial_url: &str,
@@ -655,6 +681,7 @@ fn open_https_request_with_redirects(
     )))
 }
 
+#[cfg(windows)]
 fn query_status_code(request: *mut c_void) -> ApiResult<u16> {
     let mut code: u32 = 0;
     let mut len: u32 = std::mem::size_of::<u32>() as u32;
@@ -672,6 +699,7 @@ fn query_status_code(request: *mut c_void) -> ApiResult<u16> {
     Ok(code.min(u16::MAX as u32) as u16)
 }
 
+#[cfg(windows)]
 fn query_string_header(request: *mut c_void, query_flag: u32) -> Option<String> {
     let mut bytes_needed: u32 = 0;
     unsafe {
@@ -727,6 +755,7 @@ pub fn parse_content_range_total(header: &str) -> Option<u64> {
 /// Probes an HTTPS download URL using `HEAD` (and falls back to a 1-byte `Range: bytes=0-0`
 /// request if `HEAD` is unsupported or omits `Content-Length`/`Accept-Ranges`).
 /// Resolves validated HTTPS redirects so subsequent parallel range workers hit the final URL.
+#[cfg(windows)]
 pub fn https_probe_download(
     url: &str,
     timeout_ms: u32,
@@ -813,9 +842,26 @@ pub fn https_probe_download(
     head_probe.ok_or_else(|| ApiError::io(format!("Failed probing download URL {url}")))
 }
 
+#[cfg(not(windows))]
+pub fn https_probe_download(
+    url: &str,
+    timeout_ms: u32,
+    cancel: Option<&AtomicBool>,
+) -> ApiResult<HeadProbe> {
+    let p = crate::core::linux_compat::http::https_probe_download(url, timeout_ms, cancel)?;
+    Ok(HeadProbe {
+        final_url: p.final_url,
+        status: p.status,
+        content_length: p.content_length,
+        accept_ranges: p.accept_ranges,
+        etag: p.etag,
+    })
+}
+
 /// Streams an HTTPS `GET` (optionally with an inclusive byte `range = Some((start, end))`)
 /// invoking `on_chunk` for every 64 KiB block while checking `cancel` and enforcing `max_bytes`.
 /// Returns `(http_status, bytes_streamed)`.
+#[cfg(windows)]
 pub fn https_stream_range(
     url: &str,
     range: Option<(u64, u64)>,
@@ -888,9 +934,31 @@ pub fn https_stream_range(
     Ok((opened.status, total))
 }
 
-/// Performs a hardened HTTPS GET request using native Win32 WinHTTP (TLS 1.2/1.3 only,
-/// SSL revocation checks, manual validated redirects up to 5 hops, SSRF guard, system proxy,
-/// strict timeouts, and hard byte cap).
+#[cfg(not(windows))]
+pub fn https_stream_range(
+    url: &str,
+    range: Option<(u64, u64)>,
+    extra_headers: &[(&str, &str)],
+    max_bytes: u64,
+    timeout_ms: u32,
+    cancel: &AtomicBool,
+    on_chunk: &mut dyn FnMut(&[u8]) -> ApiResult<()>,
+) -> ApiResult<(u16, u64)> {
+    crate::core::linux_compat::http::https_stream_range(
+        url,
+        range,
+        extra_headers,
+        max_bytes,
+        timeout_ms,
+        cancel,
+        on_chunk,
+    )
+}
+
+/// Performs a hardened HTTPS GET request (Windows: native WinHTTP with TLS 1.2/1.3,
+/// SSL revocation checks, manual validated redirects up to 5 hops, SSRF guard;
+/// Linux: strict TLS 1.2/1.3 `curl` with manual SSRF-checked redirects & byte cap).
+#[cfg(windows)]
 pub fn https_get_bytes(
     url: &str,
     headers: &[(&str, &str)],
@@ -940,9 +1008,20 @@ pub fn https_get_bytes(
     })
 }
 
+#[cfg(not(windows))]
+pub fn https_get_bytes(
+    url: &str,
+    headers: &[(&str, &str)],
+    max_bytes: usize,
+    timeout_ms: u32,
+) -> ApiResult<HttpResponse> {
+    crate::core::linux_compat::http::https_get_bytes(url, headers, max_bytes, timeout_ms)
+}
+
 /// Streams a hardened HTTPS download directly to `<dest_path>.part`, computes its SHA-256
 /// on the fly, enforces `max_bytes`, and atomically renames into `dest_path`.
 /// Returns `(total_bytes, sha256_hex)`.
+#[cfg(windows)]
 pub fn https_download_to_file(
     url: &str,
     dest_path: &Path,
@@ -1037,6 +1116,16 @@ pub fn https_download_to_file(
 
     let sha_hex = hex::encode(hasher.finalize());
     Ok((total, sha_hex))
+}
+
+#[cfg(not(windows))]
+pub fn https_download_to_file(
+    url: &str,
+    dest_path: &Path,
+    max_bytes: usize,
+    timeout_ms: u32,
+) -> ApiResult<(u64, String)> {
+    crate::core::linux_compat::http::https_download_to_file(url, dest_path, max_bytes, timeout_ms)
 }
 
 /// Parses a SemVer-like string into `(major, minor, patch, prerelease)`.

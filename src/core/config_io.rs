@@ -9,10 +9,12 @@ use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::Write;
+#[cfg(windows)]
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+#[cfg(windows)]
 use windows_sys::Win32::Storage::FileSystem::{
     MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
 };
@@ -29,9 +31,17 @@ pub struct PathLocks {
 
 impl PathLocks {
     pub fn lock_for(&self, path: &Path) -> Arc<Mutex<()>> {
-        let key = canonical_or_normalized(path)
-            .to_string_lossy()
-            .to_ascii_lowercase();
+        let key = {
+            let raw = canonical_or_normalized(path).to_string_lossy().into_owned();
+            #[cfg(windows)]
+            {
+                raw.to_ascii_lowercase()
+            }
+            #[cfg(not(windows))]
+            {
+                raw
+            }
+        };
         let mut guard = self.map.lock().unwrap();
         Arc::clone(
             guard
@@ -229,6 +239,7 @@ pub fn atomic_replace_raw(target: &Path, new_bytes: &[u8]) -> ApiResult<()> {
     Ok(())
 }
 
+#[cfg(windows)]
 fn move_file_replace_atomic(src: &Path, dst: &Path) -> std::io::Result<()> {
     let src_w: Vec<u16> = src
         .as_os_str()
@@ -252,6 +263,21 @@ fn move_file_replace_atomic(src: &Path, dst: &Path) -> std::io::Result<()> {
     } else {
         Ok(())
     }
+}
+
+#[cfg(not(windows))]
+fn move_file_replace_atomic(src: &Path, dst: &Path) -> std::io::Result<()> {
+    std::fs::rename(src, dst)?;
+    #[cfg(target_os = "linux")]
+    if let Some(parent) = dst.parent() {
+        if let Ok(dir) = File::open(parent) {
+            use std::os::unix::io::AsRawFd;
+            unsafe {
+                let _ = libc::fsync(dir.as_raw_fd());
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Read-patch-write helper for INI files using the per-path mutex + lossless patcher +

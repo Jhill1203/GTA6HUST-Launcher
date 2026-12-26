@@ -61,9 +61,7 @@ impl LauncherPaths {
     pub fn new(root: PathBuf, dev_ui_dir: Option<PathBuf>) -> Self {
         let root = normalize_path(&root);
         let keep = if root.join(".larp-root").exists() {
-            std::env::var_os("LOCALAPPDATA")
-                .map(|v| PathBuf::from(v).join("Hustler"))
-                .unwrap_or_else(|| root.clone())
+            resolve_larp_keep_dir().unwrap_or_else(|| root.clone())
         } else {
             root.clone()
         };
@@ -195,16 +193,40 @@ impl LauncherPaths {
         self.root.join("bin")
     }
     pub fn bin_larp_exe(&self) -> PathBuf {
+        #[cfg(not(windows))]
+        {
+            let native = self.bin_dir().join("larp");
+            if native.is_file() {
+                return native;
+            }
+        }
         self.bin_dir().join("larp.exe")
     }
     pub fn bin_hustler_exe(&self) -> PathBuf {
+        #[cfg(not(windows))]
+        {
+            let native = self.bin_dir().join("hustler");
+            if native.is_file() {
+                return native;
+            }
+        }
         self.bin_dir().join("hustler.exe")
     }
     pub fn bin_hustler_game_dll(&self) -> PathBuf {
         self.bin_dir().join("hustler_game.dll")
     }
     pub fn bin_shadermaker_exe(&self) -> PathBuf {
+        #[cfg(not(windows))]
+        {
+            let native = self.bin_dir().join("shadermaker");
+            if native.is_file() {
+                return native;
+            }
+        }
         self.bin_dir().join("shadermaker.exe")
+    }
+    pub fn wineprefix_dir(&self) -> PathBuf {
+        self.launcher_data_dir().join("wineprefix")
     }
     pub fn bin_render_pack(&self) -> PathBuf {
         self.bin_dir().join("render.pack")
@@ -447,9 +469,30 @@ impl LauncherPaths {
     }
 }
 
+fn resolve_larp_keep_dir() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        std::env::var_os("LOCALAPPDATA").map(|v| PathBuf::from(v).join("Hustler"))
+    }
+    #[cfg(not(windows))]
+    {
+        if let Some(xdg) = std::env::var_os("XDG_DATA_HOME") {
+            let p = PathBuf::from(xdg);
+            if !p.as_os_str().is_empty() {
+                return Some(p.join("gta6hust"));
+            }
+        }
+        std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share/gta6hust"))
+    }
+}
+
 fn find_port_root_upwards(start: &Path) -> Option<PathBuf> {
     for ancestor in start.ancestors() {
-        if ancestor.join("PLAY.cmd").is_file() || ancestor.join("bin").join("larp.exe").is_file() {
+        if ancestor.join("PLAY.cmd").is_file()
+            || ancestor.join("PLAY.sh").is_file()
+            || ancestor.join("bin").join("larp.exe").is_file()
+            || ancestor.join("bin").join("larp").is_file()
+        {
             return Some(ancestor.to_path_buf());
         }
     }

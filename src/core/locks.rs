@@ -2,26 +2,49 @@ use crate::core::paths::{ConsoleTier, LauncherPaths};
 use crate::ipc::protocol::{ApiError, ApiResult, EventEmitter};
 use serde::{Deserialize, Serialize};
 use std::fs::{File, OpenOptions};
+#[cfg(windows)]
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
+#[cfg(windows)]
 use windows::Win32::Foundation::CloseHandle;
+#[cfg(windows)]
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 
+#[cfg(windows)]
 const FILE_FLAG_DELETE_ON_CLOSE: u32 = 0x0400_0000;
+#[cfg(windows)]
 const ERROR_ACCESS_DENIED: i32 = 5;
+#[cfg(windows)]
 const ERROR_SHARING_VIOLATION: i32 = 32;
 
+#[cfg(windows)]
 const WATCHED_PROCESS_NAMES: &[&str] = &[
     "larp.exe",
     "phone-kit-host.exe",
     "shadermaker.exe",
     "hustler.exe",
     "vodka.exe",
+    "victory.exe",
+];
+
+#[cfg(any(not(windows), test))]
+const WATCHED_POSIX_PROCESS_NAMES: &[&str] = &[
+    "larp",
+    "larp.exe",
+    "phone-kit-host",
+    "phone-kit-host.exe",
+    "shadermaker",
+    "shadermaker.exe",
+    "hustler",
+    "hustler.exe",
+    "vodka",
+    "vodka.exe",
+    "victory",
     "victory.exe",
 ];
 
@@ -105,10 +128,12 @@ pub struct SelfManagedRun {
 }
 
 /// Race-free lock probe (#21.3):
-/// Checks `path.exists()` first, then opens with `write(true).share_mode(0)` WITHOUT
+/// Checks `path.exists()` first, then probes exclusive lock ownership WITHOUT
 /// `create(true)` or `truncate(true)`. Never creates or races `alone.rs:51`.
-/// - `ERROR_SHARING_VIOLATION` / `ERROR_ACCESS_DENIED` => live lock (`true`)
-/// - `Ok(_)` => stale 0-byte file left by a killed `PLAY.cmd` (`false`, NOT running)
+/// - Windows: `share_mode(0)` -> `ERROR_SHARING_VIOLATION` / `ERROR_ACCESS_DENIED` => live lock
+/// - Linux: `flock(LOCK_EX | LOCK_NB)` -> `EWOULDBLOCK` / `EAGAIN` => live lock
+/// - Stale 0-byte file left by a killed `PLAY.cmd` / crashed process => `false` (NOT running)
+#[cfg(windows)]
 pub fn probe_playing_lock(path: &Path) -> bool {
     if !path.exists() {
         return false;
@@ -122,15 +147,56 @@ pub fn probe_playing_lock(path: &Path) -> bool {
     }
 }
 
-/// Holds `THEIRS\playing` exclusively with `FILE_SHARE_NONE | FILE_FLAG_DELETE_ON_CLOSE`
-/// (exact `alone.rs:51` + `PLAY.cmd:310` parity) so Windows auto-deletes it even if the
-/// launcher crashes or is force-killed (#21.3).
+#[cfg(not(windows))]
+pub fn probe_playing_lock(path: &Path) -> bool {
+    if !path.exists() {
+        return false;
+    }
+    let Ok(file) = OpenOptions::new().read(true).write(true).open(path) else {
+        return false;
+    };
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::io::AsRawFd;
+        let fd = file.as_raw_fd();
+        let rc = unsafe { libc::flock(fd, libc::LOCK_EX | libc::LOCK_NB) };
+        if rc != 0 {
+            let err = std::io::Error::last_os_error();
+            let raw = err.raw_os_error();
+            return err.kind() == std::io::ErrorKind::WouldBlock
+                || raw == Some(libc::EWOULDBLOCK)
+                || raw == Some(libc::EAGAIN);
+        }
+        unsafe {
+            let _ = libc::flock(fd, libc::LOCK_UN);
+        }
+        false
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = file;
+        false
+    }
+}
+
+/// Holds `THEIRS\playing` exclusively so concurrent launches are blocked and the lock file
+/// is cleaned up automatically on drop / exit:
+/// - Windows: `FILE_SHARE_NONE | FILE_FLAG_DELETE_ON_CLOSE` (exact `alone.rs:51` + `PLAY.cmd:310` parity)
+/// - Linux: POSIX `flock(LOCK_EX | LOCK_NB)` + unlink on `Drop` (kernel auto-releases `flock` on crash)
 pub struct GameLockGuard {
     _file: File,
     pub path: PathBuf,
 }
 
+#[cfg(not(windows))]
+impl Drop for GameLockGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
 impl GameLockGuard {
+    #[cfg(windows)]
     pub fn acquire(path: PathBuf) -> ApiResult<Self> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
@@ -156,15 +222,57 @@ impl GameLockGuard {
             })?;
         Ok(Self { _file: file, path })
     }
+
+    #[cfg(not(windows))]
+    pub fn acquire(path: PathBuf) -> ApiResult<Self> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let file = OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .open(&path)
+            .map_err(|e| {
+                ApiError::io(format!(
+                    "Failed to open playing lock {}: {e}",
+                    path.display()
+                ))
+            })?;
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::io::AsRawFd;
+            let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+            if rc != 0 {
+                let err = std::io::Error::last_os_error();
+                let raw = err.raw_os_error();
+                if err.kind() == std::io::ErrorKind::WouldBlock
+                    || raw == Some(libc::EWOULDBLOCK)
+                    || raw == Some(libc::EAGAIN)
+                {
+                    return Err(ApiError::locked(format!(
+                        "Game already holds playing lock: {}",
+                        path.display()
+                    )));
+                }
+                return Err(ApiError::io(format!(
+                    "Failed to acquire POSIX flock on {}: {err}",
+                    path.display()
+                )));
+            }
+        }
+        Ok(Self { _file: file, path })
+    }
 }
 
-/// Win32 process snapshot checking for active `larp.exe`, `phone-kit-host.exe`,
-/// `shadermaker.exe`, `hustler.exe`, `vodka.exe`, `victory.exe`, plus an optional
-/// custom runner executable name (#35.3).
+/// Process snapshot checking for active `larp.exe`, `phone-kit-host.exe`,
+/// `shadermaker.exe`, `hustler.exe`, `vodka.exe`, `victory.exe` (and native Linux equivalents),
+/// plus an optional custom runner executable name (#35.3).
 pub fn detect_running_game_processes() -> Vec<RunningProcess> {
     detect_running_game_processes_with_extra(None)
 }
 
+#[cfg(windows)]
 fn utf16_eq_ascii_ignore_case(wide: &[u16], target: &str) -> bool {
     if target.is_ascii() {
         let bytes = target.as_bytes();
@@ -182,6 +290,7 @@ fn utf16_eq_ascii_ignore_case(wide: &[u16], target: &str) -> bool {
     }
 }
 
+#[cfg(windows)]
 pub fn detect_running_game_processes_with_extra(extra_name: Option<&str>) -> Vec<RunningProcess> {
     let mut found = Vec::new();
     unsafe {
@@ -218,6 +327,82 @@ pub fn detect_running_game_processes_with_extra(extra_name: Option<&str>) -> Vec
             }
         }
         let _ = CloseHandle(snapshot);
+    }
+    found
+}
+
+/// Pure `/proc/<pid>` matcher checking both `comm` and `cmdline` `argv[0]` basename
+/// (handling Linux native binaries AND Wine/Proton Windows `.exe` paths like `Z:\...\larp.exe`).
+#[cfg(any(not(windows), test))]
+pub(crate) fn match_proc_entry(
+    comm: &str,
+    cmdline_bytes: &[u8],
+    extra_name: Option<&str>,
+) -> Option<String> {
+    let mut candidates: Vec<&str> = Vec::new();
+    let comm_trim = comm.trim();
+    if !comm_trim.is_empty() {
+        candidates.push(comm_trim);
+    }
+    let cmd_str = std::str::from_utf8(cmdline_bytes).unwrap_or("");
+    for arg in cmd_str.split('\0').take(3) {
+        let trimmed = arg.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let base = trimmed
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or(trimmed)
+            .trim();
+        if !base.is_empty() {
+            candidates.push(base);
+        }
+    }
+
+    for cand in candidates {
+        if let Some(matched) = WATCHED_POSIX_PROCESS_NAMES
+            .iter()
+            .find(|w| cand.eq_ignore_ascii_case(w))
+        {
+            return Some((*matched).to_string());
+        }
+        if let Some(extra) = extra_name.map(str::trim).filter(|s| !s.is_empty()) {
+            let extra_no_ext = extra.strip_suffix(".exe").unwrap_or(extra);
+            if cand.eq_ignore_ascii_case(extra) || cand.eq_ignore_ascii_case(extra_no_ext) {
+                return Some(cand.to_string());
+            }
+        }
+    }
+    None
+}
+
+#[cfg(not(windows))]
+pub fn detect_running_game_processes_with_extra(extra_name: Option<&str>) -> Vec<RunningProcess> {
+    let mut found = Vec::new();
+    let Ok(entries) = std::fs::read_dir("/proc") else {
+        return found;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(pid_str) = name.to_str() else {
+            continue;
+        };
+        if !pid_str.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        let Ok(pid) = pid_str.parse::<u32>() else {
+            continue;
+        };
+        let proc_dir = entry.path();
+        let comm = std::fs::read_to_string(proc_dir.join("comm")).unwrap_or_default();
+        let cmdline = std::fs::read(proc_dir.join("cmdline")).unwrap_or_default();
+        if let Some(matched_name) = match_proc_entry(&comm, &cmdline, extra_name) {
+            found.push(RunningProcess {
+                name: matched_name,
+                pid,
+            });
+        }
     }
     found
 }
@@ -415,12 +600,13 @@ impl LockMonitor {
             };
         }
 
-        let has_shader = procs
-            .iter()
-            .any(|p| p.name.eq_ignore_ascii_case("shadermaker.exe"));
+        let has_shader = procs.iter().any(|p| {
+            p.name.eq_ignore_ascii_case("shadermaker.exe")
+                || p.name.eq_ignore_ascii_case("shadermaker")
+        });
         let larp_pid = procs
             .iter()
-            .find(|p| p.name.eq_ignore_ascii_case("larp.exe"))
+            .find(|p| p.name.eq_ignore_ascii_case("larp.exe") || p.name.eq_ignore_ascii_case("larp"))
             .map(|p| p.pid);
 
         if locked_x || locked_s || !procs.is_empty() {
@@ -524,5 +710,41 @@ mod tests {
         assert!(paths.bin_xinput_dll().exists());
         assert!(!paths.bin_xinput_dll_off().exists());
         assert!(!paths.crash_recovery_json().exists());
+    }
+
+    #[test]
+    fn linux_proc_matcher_handles_native_and_wine_proton_processes() {
+        assert_eq!(
+            match_proc_entry("larp\n", b"/opt/gta6hust/bin/larp\0", None).as_deref(),
+            Some("larp")
+        );
+        assert_eq!(
+            match_proc_entry(
+                "wine64-preloade\n",
+                b"Z:\\games\\GTA6HUST\\bin\\larp.exe\0--console\0series-s\0",
+                None
+            )
+            .as_deref(),
+            Some("larp.exe")
+        );
+        assert_eq!(
+            match_proc_entry(
+                "phone-kit-host.\n",
+                b"C:\\GTA6HUST\\bin\\phone-kit-host.exe\0",
+                None
+            )
+            .as_deref(),
+            Some("phone-kit-host.exe")
+        );
+        assert_eq!(
+            match_proc_entry(
+                "custom-runner\n",
+                b"/home/user/runners/myrunner.exe\0",
+                Some("myrunner.exe")
+            )
+            .as_deref(),
+            Some("myrunner.exe")
+        );
+        assert_eq!(match_proc_entry("firefox\n", b"/usr/bin/firefox\0", None), None);
     }
 }
