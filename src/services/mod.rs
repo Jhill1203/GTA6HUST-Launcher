@@ -7,4 +7,5 @@ pub mod monitors;
 pub mod portwatch;
 pub mod runners;
 pub mod saves;
+pub mod settings;
 pub mod shaders;

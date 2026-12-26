@@ -209,8 +209,23 @@ pub(crate) fn build_resolved_spec(
     tier: ConsoleTier,
 ) -> ResolvedRunnerSpec {
     let root_dir = PathBuf::from(&record.root_dir);
-    let raw_executable = PathBuf::from(&record.exe_path);
+    let mut raw_executable = PathBuf::from(&record.exe_path);
     let working_dir = PathBuf::from(&record.working_dir);
+    let mut warnings = record.warnings.clone();
+
+    // Honor optional validated user executable override from Settings -> Game Paths
+    if let Some(ref custom_exe_str) = crate::core::prefs::load_prefs(&ctx.paths).custom_executable_override {
+        if let Ok(validated) =
+            crate::services::settings::finder::validate_custom_executable_override(ctx, custom_exe_str)
+        {
+            raw_executable = validated;
+        } else {
+            warnings.push(format!(
+                "Custom executable override `{custom_exe_str}` is missing or invalid; using default runner executable."
+            ));
+        }
+    }
+
     let bin_dir = detect_bin_dir(&root_dir, &raw_executable);
 
     let uses_hustler_parity = record.kind == RunnerKind::HustlerParity;
@@ -289,10 +304,14 @@ pub(crate) fn build_resolved_spec(
     }
 
     // Build discrete OS executable + args (never powershell -Command; safe quoting for spaces!)
-    let mut warnings = record.warnings.clone();
-    let (executable, final_args, interactive_console) = match record.kind {
-        RunnerKind::CustomCmd => wrap_script_command(&raw_executable, expanded_args, &mut warnings),
-        _ => (raw_executable.clone(), expanded_args, false),
+    let ext_is_script = raw_executable
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "cmd" | "bat" | "ps1"));
+    let (executable, final_args, interactive_console) = if record.kind == RunnerKind::CustomCmd || ext_is_script {
+        wrap_script_command(&raw_executable, expanded_args, &mut warnings)
+    } else {
+        (raw_executable.clone(), expanded_args, false)
     };
 
     // Compose env_overrides honoring EnvPolicy (#35.2 / #36.2)
