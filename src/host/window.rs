@@ -1,0 +1,277 @@
+use crate::core::paths::LauncherPaths;
+use crossbeam_channel::Sender;
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use std::ffi::c_void;
+use std::path::Path;
+use std::sync::Arc;
+use windows::Win32::Foundation::{HWND, POINT, RECT};
+use windows::Win32::Graphics::Dwm::{DWMWINDOWATTRIBUTE, DwmSetWindowAttribute};
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
+};
+use windows::Win32::UI::HiDpi::GetDpiForSystem;
+use windows_core::BOOL;
+
+pub const MIN_LOGICAL_WIDTH: f32 = 1280.0;
+pub const MIN_LOGICAL_HEIGHT: f32 = 800.0;
+pub const DEFAULT_LOGICAL_WIDTH: f32 = 1360.0;
+pub const DEFAULT_LOGICAL_HEIGHT: f32 = 860.0;
+
+const DWMWA_USE_IMMERSIVE_DARK_MODE: DWMWINDOWATTRIBUTE = DWMWINDOWATTRIBUTE(20);
+const DWMWA_CAPTION_COLOR: DWMWINDOWATTRIBUTE = DWMWINDOWATTRIBUTE(35);
+const DWMWA_TEXT_COLOR: DWMWINDOWATTRIBUTE = DWMWINDOWATTRIBUTE(36);
+
+/// GTA VI Vice-Noir rail `#130D21` in Win32 `COLORREF` (`0x00BBGGRR`).
+const CAPTION_COLOR_VICE_NOIR: u32 = 0x0021_0D13;
+/// High-contrast pale lavender-white `#F8F2FF` in Win32 `COLORREF` (`0x00BBGGRR`).
+const CAPTION_TEXT_COLOR: u32 = 0x00FF_F2F8;
+
+pub struct CoverArtLoaded {
+    pub splash: Option<egui::ColorImage>,
+    pub logo: Option<egui::ColorImage>,
+}
+
+/// Extract the Win32 `HWND` from an `eframe::Frame` using `raw-window-handle`.
+pub fn extract_hwnd_from_frame(frame: &eframe::Frame) -> Option<isize> {
+    let handle = frame.window_handle().ok()?;
+    match handle.as_raw() {
+        RawWindowHandle::Win32(h) => Some(h.hwnd.get()),
+        _ => None,
+    }
+}
+
+/// Apply native Windows 11 dark mode and Vice-Noir `#130D21` titlebar caption tinting.
+pub fn apply_dark_vice_titlebar_hwnd(hwnd_raw: isize) {
+    if hwnd_raw == 0 {
+        return;
+    }
+    let hwnd = HWND(hwnd_raw as *mut c_void);
+    unsafe {
+        let dark = BOOL(1);
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            (&dark as *const BOOL).cast(),
+            std::mem::size_of::<BOOL>() as u32,
+        );
+
+        let caption = CAPTION_COLOR_VICE_NOIR;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_CAPTION_COLOR,
+            (&caption as *const u32).cast(),
+            std::mem::size_of::<u32>() as u32,
+        );
+
+        let text = CAPTION_TEXT_COLOR;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_TEXT_COLOR,
+            (&text as *const u32).cast(),
+            std::mem::size_of::<u32>() as u32,
+        );
+    }
+}
+
+/// Clamp default logical window size (`1360x860`) to the primary monitor's DPI-adjusted work area.
+pub fn clamp_initial_size_for_primary_monitor(desired_w: f32, desired_h: f32) -> [f32; 2] {
+    unsafe {
+        let hmon = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            rcMonitor: RECT::default(),
+            rcWork: RECT::default(),
+            dwFlags: 0,
+        };
+        if GetMonitorInfoW(hmon, &mut info).as_bool() {
+            let dpi = GetDpiForSystem().max(96) as f32;
+            let scale = (dpi / 96.0).max(0.5);
+            let work_w = ((info.rcWork.right - info.rcWork.left) as f32) / scale;
+            let work_h = ((info.rcWork.bottom - info.rcWork.top) as f32) / scale;
+            let w = desired_w.min((work_w - 32.0).max(960.0));
+            let h = desired_h.min((work_h - 48.0).max(640.0));
+            return [w, h];
+        }
+    }
+    [desired_w, desired_h]
+}
+
+/// Extract a PNG frame (preferring 64x64 or 48x48) from our embedded Vista+ multi-size
+/// `assets/icon.ico` into an `egui::IconData` for the native window & taskbar icon.
+pub fn extract_window_icon_from_ico(ico_bytes: &[u8]) -> Option<egui::IconData> {
+    if ico_bytes.len() < 6 {
+        return None;
+    }
+    let count = u16::from_le_bytes([ico_bytes[4], ico_bytes[5]]) as usize;
+    if ico_bytes.len() < 6 + count * 16 {
+        return None;
+    }
+
+    let mut best_slice: Option<(u32, &[u8])> = None;
+    for i in 0..count {
+        let base = 6 + i * 16;
+        let raw_w = ico_bytes[base];
+        let dim = if raw_w == 0 { 256u32 } else { raw_w as u32 };
+        let size = u32::from_le_bytes([
+            ico_bytes[base + 8],
+            ico_bytes[base + 9],
+            ico_bytes[base + 10],
+            ico_bytes[base + 11],
+        ]) as usize;
+        let offset = u32::from_le_bytes([
+            ico_bytes[base + 12],
+            ico_bytes[base + 13],
+            ico_bytes[base + 14],
+            ico_bytes[base + 15],
+        ]) as usize;
+
+        if offset + size <= ico_bytes.len() && size >= 8 {
+            let slice = &ico_bytes[offset..offset + size];
+            // PNG signature check
+            if &slice[..4] == b"\x89PNG" {
+                let score = match dim {
+                    64 => 100,
+                    48 => 90,
+                    256 => 80,
+                    32 => 70,
+                    _ => 50,
+                };
+                if best_slice.map(|(s, _)| score > s).unwrap_or(true) {
+                    best_slice = Some((score, slice));
+                }
+            }
+        }
+    }
+
+    let (_, png_bytes) = best_slice?;
+    let dyn_img = image::load_from_memory_with_format(png_bytes, image::ImageFormat::Png).ok()?;
+    let rgba = dyn_img.to_rgba8();
+    let (width, height) = rgba.dimensions();
+    Some(egui::IconData {
+        rgba: rgba.into_raw(),
+        width,
+        height,
+    })
+}
+
+/// Register authentic Windows 11 typography (`Segoe UI`, `Segoe UI Semibold`,
+/// `Cascadia Mono` / `Consolas`) with `egui`'s default fallback preserved for glyphs.
+pub fn register_windows_fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+
+    let fonts_dir = std::env::var_os("SystemRoot")
+        .map(|s| std::path::PathBuf::from(s).join("Fonts"))
+        .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows\Fonts"));
+
+    let load_font = |names: &[&str]| -> Option<Vec<u8>> {
+        for name in names {
+            let p = fonts_dir.join(name);
+            if let Ok(bytes) = std::fs::read(&p) {
+                return Some(bytes);
+            }
+        }
+        None
+    };
+
+    if let Some(regular) = load_font(&["segoeui.ttf", "SegUIVar.ttf"]) {
+        fonts.font_data.insert(
+            "win_segoe_ui".to_owned(),
+            Arc::new(egui::FontData::from_owned(regular)),
+        );
+        fonts
+            .families
+            .entry(egui::FontFamily::Proportional)
+            .or_default()
+            .insert(0, "win_segoe_ui".to_owned());
+    }
+
+    if let Some(semibold) = load_font(&["seguisb.ttf", "segoeuib.ttf", "segoeui.ttf"]) {
+        fonts.font_data.insert(
+            "win_segoe_semibold".to_owned(),
+            Arc::new(egui::FontData::from_owned(semibold)),
+        );
+        let mut semibold_chain = vec!["win_segoe_semibold".to_owned()];
+        if let Some(prop) = fonts.families.get(&egui::FontFamily::Proportional) {
+            for f in prop {
+                if f != "win_segoe_semibold" {
+                    semibold_chain.push(f.clone());
+                }
+            }
+        }
+        fonts
+            .families
+            .insert(egui::FontFamily::Name("semibold".into()), semibold_chain);
+    } else {
+        let fallback = fonts
+            .families
+            .get(&egui::FontFamily::Proportional)
+            .cloned()
+            .unwrap_or_default();
+        fonts
+            .families
+            .insert(egui::FontFamily::Name("semibold".into()), fallback);
+    }
+
+    if let Some(mono) = load_font(&["CascadiaMono.ttf", "consola.ttf"]) {
+        fonts.font_data.insert(
+            "win_mono".to_owned(),
+            Arc::new(egui::FontData::from_owned(mono)),
+        );
+        fonts
+            .families
+            .entry(egui::FontFamily::Monospace)
+            .or_default()
+            .insert(0, "win_mono".to_owned());
+    }
+
+    ctx.set_fonts(fonts);
+}
+
+/// Asynchronously read & decode official GTA VI cover artwork (`xbs_splash.png`,
+/// `xbs_logo_480.png`) strictly read-only from `<game-dir>` without blocking UI startup.
+pub fn spawn_cover_art_loader(
+    paths: Arc<LauncherPaths>,
+    tx: Sender<CoverArtLoaded>,
+    egui_ctx: egui::Context,
+) {
+    std::thread::Builder::new()
+        .name("gta6-cover-loader".to_string())
+        .spawn(move || {
+            let splash = paths
+                .game_art_file("splash.png")
+                .and_then(|p| decode_png_to_color_image(&p, 1920));
+            let logo = paths
+                .game_art_file("logo.png")
+                .and_then(|p| decode_png_to_color_image(&p, 512));
+            let _ = tx.send(CoverArtLoaded { splash, logo });
+            egui_ctx.request_repaint();
+        })
+        .ok();
+}
+
+fn decode_png_to_color_image(path: &Path, max_width: u32) -> Option<egui::ColorImage> {
+    let bytes = std::fs::read(path).ok()?;
+    let mut img = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).ok()?;
+    if img.width() > max_width {
+        let new_h = ((img.height() as f64) * (max_width as f64 / img.width() as f64))
+            .round()
+            .max(1.0) as u32;
+        img = img.resize(max_width, new_h, image::imageops::FilterType::Triangle);
+    }
+    let rgba = img.to_rgba8();
+    let size = [rgba.width() as usize, rgba.height() as usize];
+    Some(egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn embedded_ico_decodes_cleanly() {
+        let bytes = include_bytes!("../../assets/icon.ico");
+        let icon = extract_window_icon_from_ico(bytes).expect("icon.ico must decode");
+        assert!(icon.width >= 32 && icon.height >= 32);
+        assert_eq!(icon.rgba.len(), (icon.width * icon.height * 4) as usize);
+    }
+}

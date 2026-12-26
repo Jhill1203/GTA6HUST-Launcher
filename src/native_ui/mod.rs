@@ -1,0 +1,1252 @@
+pub mod ansi;
+pub mod bridge;
+pub mod modals;
+pub mod state;
+pub mod theme;
+pub mod views;
+pub mod widgets;
+
+use crate::core::locks::GameStateSnapshot;
+use crate::core::paths::ConsoleTier;
+use crate::core::prefs::LauncherPrefs;
+use crate::host::key_capture::HwndKeyCapture;
+use crate::host::window::{self, CoverArtLoaded};
+use crate::ipc::dispatch::AppContext;
+use crate::ipc::protocol::HostEvent;
+use crate::native_ui::bridge::RpcClient;
+use crate::native_ui::state::{
+    DiffConfirmContext, DiffConfirmRequest, LaunchMode, Route, SharedAppState,
+};
+use crate::native_ui::views::LauncherView;
+use crate::native_ui::views::controls::ControlsView;
+use crate::native_ui::views::diagnostics::DiagnosticsView;
+use crate::native_ui::views::graphics::GraphicsView;
+use crate::native_ui::views::home::HomeView;
+use crate::native_ui::views::mods::ModsView;
+use crate::native_ui::views::runners::RunnersView;
+use crate::native_ui::widgets::BadgeTone;
+use crate::services::runners::ResolvedRunnerSpec;
+use crossbeam_channel::Receiver;
+use egui::{
+    Align2, Area, CentralPanel, Color32, CornerRadius, Frame, Id, Margin, Order, Panel, Pos2, Rect,
+    RichText, ScrollArea, Stroke, StrokeKind, Vec2, ViewportCommand,
+};
+use serde_json::{Value, json};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+
+#[derive(Debug, Clone)]
+pub struct ScreenshotJob {
+    pub view: Route,
+    pub out_path: PathBuf,
+    pub width: u32,
+    pub height: u32,
+    pub state: Option<String>,
+}
+
+pub struct LauncherApp {
+    pub state: SharedAppState,
+    host_rx: Receiver<HostEvent>,
+    cover_rx: Receiver<CoverArtLoaded>,
+
+    // Native HWND integration (applied lazily on first frame when HWND is available)
+    hwnd_initialized: bool,
+    key_capture: Option<HwndKeyCapture>,
+    force_closing: bool,
+
+    // All 6 native views
+    home_view: HomeView,
+    runners_view: RunnersView,
+    graphics_view: GraphicsView,
+    controls_view: ControlsView,
+    mods_view: ModsView,
+    diagnostics_view: DiagnosticsView,
+
+    // Automated Screenshot QA state machine
+    screenshot_job: Option<ScreenshotJob>,
+    screenshot_started_at: Instant,
+    screenshot_frames: u32,
+    screenshot_ready_frames: u32,
+    screenshot_requested: bool,
+}
+
+impl LauncherApp {
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        app_ctx: Arc<AppContext>,
+        rpc: Arc<RpcClient>,
+        host_rx: Receiver<HostEvent>,
+        screenshot_job: Option<ScreenshotJob>,
+    ) -> Self {
+        window::register_windows_fonts(&cc.egui_ctx);
+        theme::apply_vice_noir_theme(&cc.egui_ctx);
+
+        app_ctx.emitter.attach_egui_ctx(cc.egui_ctx.clone());
+        rpc.attach_egui_ctx(cc.egui_ctx.clone());
+
+        let (cover_tx, cover_rx) = crossbeam_channel::bounded::<CoverArtLoaded>(1);
+        window::spawn_cover_art_loader(
+            Arc::clone(&app_ctx.paths),
+            cover_tx,
+            cc.egui_ctx.clone(),
+        );
+
+        let initial_route = screenshot_job
+            .as_ref()
+            .map(|j| j.view)
+            .unwrap_or(Route::Home);
+        let screenshot_mode = screenshot_job.is_some();
+        let screenshot_state = screenshot_job.as_ref().and_then(|j| j.state.clone());
+
+        let state = SharedAppState::new(
+            initial_route,
+            rpc,
+            app_ctx,
+            screenshot_mode,
+            screenshot_state,
+        );
+        state.refresh_global_state();
+
+        let mut app = Self {
+            state,
+            host_rx,
+            cover_rx,
+            hwnd_initialized: false,
+            key_capture: None,
+            force_closing: false,
+            home_view: HomeView::default(),
+            runners_view: RunnersView::default(),
+            graphics_view: GraphicsView::default(),
+            controls_view: ControlsView::default(),
+            mods_view: ModsView::default(),
+            diagnostics_view: DiagnosticsView::default(),
+            screenshot_job,
+            screenshot_started_at: Instant::now(),
+            screenshot_frames: 0,
+            screenshot_ready_frames: 0,
+            screenshot_requested: false,
+        };
+
+        app.trigger_view_enter(initial_route);
+        app
+    }
+
+    fn init_hwnd_once(&mut self, frame: &eframe::Frame) {
+        if self.hwnd_initialized {
+            return;
+        }
+        self.hwnd_initialized = true;
+        if let Some(hwnd) = window::extract_hwnd_from_frame(frame) {
+            self.state.app_ctx.hwnd_raw.store(hwnd, Ordering::Relaxed);
+            window::apply_dark_vice_titlebar_hwnd(hwnd);
+            self.key_capture = HwndKeyCapture::install(hwnd, self.state.app_ctx.emitter.clone());
+        }
+    }
+
+    fn trigger_view_enter(&mut self, route: Route) {
+        match route {
+            Route::Home => self.home_view.on_enter(&mut self.state),
+            Route::Runners => self.runners_view.on_enter(&mut self.state),
+            Route::Graphics => self.graphics_view.on_enter(&mut self.state),
+            Route::Controls => self.controls_view.on_enter(&mut self.state),
+            Route::Mods => self.mods_view.on_enter(&mut self.state),
+            Route::Diagnostics => self.diagnostics_view.on_enter(&mut self.state),
+        }
+    }
+
+    fn drain_cover_art(&mut self, ctx: &egui::Context) {
+        if let Ok(loaded) = self.cover_rx.try_recv() {
+            if let Some(img) = loaded.splash {
+                self.state.splash_texture =
+                    Some(ctx.load_texture("gta6_splash", img, egui::TextureOptions::LINEAR));
+            }
+            if let Some(img) = loaded.logo {
+                self.state.logo_texture =
+                    Some(ctx.load_texture("gta6_logo", img, egui::TextureOptions::LINEAR));
+            }
+            self.state.cover_art_loaded = true;
+        }
+    }
+
+    fn drain_host_events(&mut self, ctx: &egui::Context) {
+        while let Ok(ev) = self.host_rx.try_recv() {
+            match ev {
+                HostEvent::SetCapture { active, mode } => {
+                    if let Some(ref cap) = self.key_capture {
+                        cap.set_active(active, mode);
+                    }
+                }
+                HostEvent::ForceClose => {
+                    self.force_closing = true;
+                    self.state.app_ctx.locks.stop();
+                    ctx.send_viewport_cmd(ViewportCommand::Close);
+                }
+                HostEvent::ScreenshotReady => {
+                    self.state.view_ready_for_screenshot = true;
+                }
+                HostEvent::UiEvent { event, payload } => {
+                    self.handle_push_event(&event, &payload);
+                }
+            }
+        }
+    }
+
+    fn handle_push_event(&mut self, event: &str, payload: &Value) {
+        match event {
+            "game_state_changed" => {
+                if let Ok(snap) = serde_json::from_value::<GameStateSnapshot>(payload.clone()) {
+                    let was_running = self.state.game_state.is_locked();
+                    self.state.game_state = snap;
+                    if was_running && !self.state.game_state.is_locked() {
+                        self.state.launch_in_flight = false;
+                        self.state.refresh_global_state();
+                    }
+                }
+            }
+            "log_chunk" => {
+                let source = payload
+                    .get("source")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("play");
+                if let Some(arr) = payload.get("lines").and_then(|v| v.as_array()) {
+                    let lines: Vec<String> = arr
+                        .iter()
+                        .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                        .collect();
+                    if source == "setup" {
+                        for l in &lines {
+                            if self.state.setup_wizard.log_lines.len() >= 600 {
+                                self.state.setup_wizard.log_lines.pop_front();
+                            }
+                            self.state.setup_wizard.log_lines.push_back(l.clone());
+                        }
+                    }
+                    self.state.console_drawer.push_lines(lines);
+                }
+            }
+            "setup_progress" => {
+                if let Some(msg) = payload
+                    .get("message")
+                    .or_else(|| payload.get("step"))
+                    .or_else(|| payload.get("stage"))
+                    .and_then(|v| v.as_str())
+                {
+                    self.state.setup_wizard.step_label = msg.to_string();
+                }
+                if let Some(pct) = payload.get("percent").and_then(|v| v.as_f64()) {
+                    self.state.setup_wizard.progress_pct = (pct as f32) / 100.0;
+                }
+                let stage_done = payload
+                    .get("stage")
+                    .and_then(|v| v.as_str())
+                    .is_some_and(|s| s.eq_ignore_ascii_case("done"));
+                let flag_done = payload
+                    .get("done")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                if stage_done || flag_done {
+                    self.state.setup_wizard.running = false;
+                    self.state.refresh_global_state();
+                }
+            }
+            "runners_changed" => {
+                if let Some(runner) = payload.get("active_runner") {
+                    self.state.active_runner = Some(runner.clone());
+                }
+                if let Some(spec_val) = payload.get("resolved_spec") {
+                    if let Ok(spec) =
+                        serde_json::from_value::<ResolvedRunnerSpec>(spec_val.clone())
+                    {
+                        self.state.active_runner_spec = Some(spec);
+                    }
+                }
+            }
+            _ => {}
+        }
+
+        // Broadcast to all views so e.g. ControlsView receives `key_captured`,
+        // DiagnosticsView receives `log_chunk`, RunnersView receives `runners_changed`.
+        self.home_view.on_event(event, payload, &mut self.state);
+        self.runners_view.on_event(event, payload, &mut self.state);
+        self.graphics_view.on_event(event, payload, &mut self.state);
+        self.controls_view.on_event(event, payload, &mut self.state);
+        self.mods_view.on_event(event, payload, &mut self.state);
+        self.diagnostics_view
+            .on_event(event, payload, &mut self.state);
+    }
+
+    fn drain_rpc_responses(&mut self) {
+        let responses = self.state.rpc.drain_responses();
+        for msg in responses {
+            // Global state updates
+            match msg.tag.as_str() {
+                "global:bootstrap" => {
+                    if let Ok(ref val) = msg.result {
+                        if let Some(tier_s) = val.get("console_tier").and_then(|v| v.as_str()) {
+                            if let Some(t) = ConsoleTier::from_str_opt(tier_s) {
+                                self.state.console_tier = t;
+                            }
+                        }
+                        if let Some(p_val) = val.get("prefs") {
+                            if let Ok(p) = serde_json::from_value::<LauncherPrefs>(p_val.clone()) {
+                                self.state.prefs = p;
+                            }
+                        }
+                        if let Some(gs) = val.get("game_state") {
+                            if let Ok(s) = serde_json::from_value::<GameStateSnapshot>(gs.clone()) {
+                                self.state.game_state = s;
+                            }
+                        }
+                        if let Some(note) = val.get("crash_recovery_note").and_then(|v| v.as_str())
+                        {
+                            self.state.push_toast(
+                                BadgeTone::Teal,
+                                "Crash Recovery Restored",
+                                note,
+                            );
+                        }
+                        self.state.bootstrap = Some(val.clone());
+                    }
+                }
+                "global:preflight" => {
+                    if let Ok(ref val) = msg.result {
+                        let mut alerts = 0usize;
+                        if val
+                            .get("ngx_dlssnr_marker")
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(false)
+                        {
+                            alerts += 1;
+                        }
+                        if val
+                            .get("ngx_framewarp_marker")
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(false)
+                        {
+                            alerts += 1;
+                        }
+                        if val
+                            .get("vise_fg_conflict")
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(false)
+                        {
+                            alerts += 1;
+                        }
+                        self.state.nav_badges.diag_alerts = alerts;
+                        self.state.preflight = Some(val.clone());
+                    }
+                }
+                "global:active_runner" => {
+                    if let Ok(ref val) = msg.result {
+                        if let Some(r) = val.get("runner") {
+                            self.state.active_runner = Some(r.clone());
+                        }
+                        if let Some(s) = val.get("spec") {
+                            if let Ok(spec) =
+                                serde_json::from_value::<ResolvedRunnerSpec>(s.clone())
+                            {
+                                self.state.active_runner_spec = Some(spec);
+                            }
+                        }
+                    }
+                }
+                "global:play" => match &msg.result {
+                    Ok(val) => {
+                        let pid = val.get("pid").and_then(|v| v.as_u64()).unwrap_or(0);
+                        self.state.push_toast(
+                            BadgeTone::Mint,
+                            "Game Launched",
+                            format!("Started {} (PID {pid})", self.state.active_runner_name()),
+                        );
+                    }
+                    Err(err) => {
+                        self.state.launch_in_flight = false;
+                        self.state
+                            .push_toast(BadgeTone::Crimson, "Launch Failed", &err.message);
+                    }
+                },
+                "global:fix_vise_fg" => match &msg.result {
+                    Ok(_) => {
+                        self.state.push_toast(
+                            BadgeTone::Mint,
+                            "VISE Fixed",
+                            "Set frame_gen_compat = safe in bin\\vise.ini.",
+                        );
+                        self.state.refresh_global_state();
+                    }
+                    Err(err) => {
+                        self.state.push_toast(
+                            BadgeTone::Crimson,
+                            "Could Not Fix vise.ini",
+                            &err.message,
+                        );
+                    }
+                },
+                "global:clear_marker" => match &msg.result {
+                    Ok(_) => {
+                        self.state.push_toast(
+                            BadgeTone::Mint,
+                            "Crash Marker Cleared",
+                            "Removed stale NGX crash marker.",
+                        );
+                        self.state.refresh_global_state();
+                    }
+                    Err(err) => {
+                        self.state
+                            .push_toast(BadgeTone::Crimson, "Clear Failed", &err.message);
+                    }
+                },
+                "global:run_setup" => {
+                    self.state.setup_wizard.running = false;
+                    match &msg.result {
+                        Ok(_) => {
+                            self.state.setup_wizard.progress_pct = 1.0;
+                            self.state.setup_wizard.step_label =
+                                "Setup completed successfully!".to_string();
+                            self.state.push_toast(
+                                BadgeTone::Mint,
+                                "Port Setup Complete",
+                                "All Direct3D/NVIDIA files and shaders verified.",
+                            );
+                            self.state.refresh_global_state();
+                        }
+                        Err(err) => {
+                            self.state.setup_wizard.last_error = Some(err.message.clone());
+                            self.state.push_toast(
+                                BadgeTone::Crimson,
+                                "Setup Failed",
+                                &err.message,
+                            );
+                        }
+                    }
+                }
+                _ => {}
+            }
+
+            // Route to every view, but ONLY allow the currently active route to flip
+            // `view_ready_for_screenshot` (#88.1 — prevents inactive HomeView from
+            // triggering early screenshot capture for Controls/Mods).
+            let active = self.state.active_route;
+            let mut dispatch_view = |route: Route, f: &mut dyn FnMut(&mut SharedAppState)| {
+                let prev_ready = self.state.view_ready_for_screenshot;
+                f(&mut self.state);
+                if route != active {
+                    self.state.view_ready_for_screenshot = prev_ready;
+                }
+            };
+            let home_view = &mut self.home_view;
+            dispatch_view(Route::Home, &mut |st| {
+                let _ = home_view.on_rpc_response(&msg, st);
+            });
+            let runners_view = &mut self.runners_view;
+            dispatch_view(Route::Runners, &mut |st| {
+                let _ = runners_view.on_rpc_response(&msg, st);
+            });
+            let graphics_view = &mut self.graphics_view;
+            dispatch_view(Route::Graphics, &mut |st| {
+                let _ = graphics_view.on_rpc_response(&msg, st);
+            });
+            let controls_view = &mut self.controls_view;
+            dispatch_view(Route::Controls, &mut |st| {
+                let _ = controls_view.on_rpc_response(&msg, st);
+            });
+            let mods_view = &mut self.mods_view;
+            dispatch_view(Route::Mods, &mut |st| {
+                let _ = mods_view.on_rpc_response(&msg, st);
+            });
+            let diagnostics_view = &mut self.diagnostics_view;
+            dispatch_view(Route::Diagnostics, &mut |st| {
+                let _ = diagnostics_view.on_rpc_response(&msg, st);
+            });
+        }
+    }
+
+    fn process_pending_actions(&mut self, ctx: &egui::Context) {
+        if let Some(next_route) = self.state.pending_route.take() {
+            let prev_route = self.state.active_route;
+            self.state.active_route = next_route;
+            if prev_route == Route::Diagnostics && next_route != Route::Diagnostics {
+                self.diagnostics_view
+                    .on_event("__route_leave", &Value::Null, &mut self.state);
+            }
+            self.trigger_view_enter(next_route);
+        }
+
+        if self.state.pending_discard_all {
+            self.state.pending_discard_all = false;
+            self.home_view.discard_draft(&mut self.state);
+            self.runners_view.discard_draft(&mut self.state);
+            self.graphics_view.discard_draft(&mut self.state);
+            self.controls_view.discard_draft(&mut self.state);
+            self.mods_view.discard_draft(&mut self.state);
+            self.diagnostics_view.discard_draft(&mut self.state);
+            self.state.dirty_drafts.clear();
+            self.state.app_ctx.dirty.store(false, Ordering::Relaxed);
+        }
+
+        if let Some(after) = self.state.pending_save_all_then_action.take() {
+            self.home_view.save_draft(&mut self.state);
+            self.runners_view.save_draft(&mut self.state);
+            self.graphics_view.save_draft(&mut self.state);
+            self.controls_view.save_draft(&mut self.state);
+            self.mods_view.save_draft(&mut self.state);
+            self.diagnostics_view.save_draft(&mut self.state);
+            self.state.dirty_drafts.clear();
+            self.state.app_ctx.dirty.store(false, Ordering::Relaxed);
+
+            match after {
+                DiffConfirmContext::WindowClose => {
+                    self.force_closing = true;
+                    self.state.app_ctx.locks.stop();
+                    ctx.send_viewport_cmd(ViewportCommand::Close);
+                }
+                DiffConfirmContext::LaunchGame { mode } => {
+                    self.state.request_launch(mode);
+                }
+                DiffConfirmContext::ViewChanges => {}
+            }
+        }
+    }
+
+    fn handle_os_drag_and_drop(&mut self, ctx: &egui::Context) {
+        let (hovered_count, dropped_paths): (usize, Vec<PathBuf>) = ctx.input(|i| {
+            let hovered = i.raw.hovered_files.len();
+            let dropped = i
+                .raw
+                .dropped_files
+                .iter()
+                .map(|f| f.path().to_path_buf())
+                .collect();
+            (hovered, dropped)
+        });
+
+        if !dropped_paths.is_empty() {
+            self.state.pending_mod_drop_paths.extend(dropped_paths);
+            if self.state.active_route != Route::Mods {
+                self.state.navigate(Route::Mods);
+            }
+        }
+
+        if hovered_count > 0 {
+            let screen = ctx.content_rect();
+            Area::new(Id::unique("os_drag_overlay"))
+                .fixed_pos(screen.min)
+                .order(Order::Foreground)
+                .interactable(false)
+                .show(ctx, |ui| {
+                    let painter = ui.painter();
+                    painter.rect_filled(screen, CornerRadius::ZERO, Color32::from_black_alpha(175));
+                    let box_rect = screen.shrink(36.0);
+                    painter.rect_filled(
+                        box_rect,
+                        CornerRadius::same(16),
+                        theme::with_alpha(theme::BG_SURFACE_1, 235),
+                    );
+                    painter.rect_stroke(
+                        box_rect,
+                        CornerRadius::same(16),
+                        Stroke::new(2.0, theme::ACCENT_PINK),
+                        StrokeKind::Inside,
+                    );
+                    painter.text(
+                        box_rect.center() - Vec2::new(0.0, 14.0),
+                        Align2::CENTER_CENTER,
+                        "Drop Mod Archives or Files to Stage & Preview",
+                        theme::font_display(22.0),
+                        theme::TEXT_PRIMARY,
+                    );
+                    painter.text(
+                        box_rect.center() + Vec2::new(0.0, 18.0),
+                        Align2::CENTER_CENTER,
+                        "Supports .vmod, .zip, .7z, .dll, .asi, .luau, .dgtex, and folders — zero writes before review",
+                        theme::font_body(13.5),
+                        theme::ACCENT_TEAL,
+                    );
+                });
+        }
+    }
+
+    fn render_left_rail(&mut self, ui: &mut egui::Ui) {
+        Panel::left("vice_left_rail")
+            .resizable(false)
+            .exact_size(theme::RAIL_WIDTH)
+            .frame(
+                Frame::new()
+                    .fill(theme::BG_RAIL)
+                    .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                    .inner_margin(Margin::symmetric(12, 14)),
+            )
+            .show(ui, |ui| {
+                // Brand card with official square GTA VI cover thumbnail (`xbs_logo_480.png`)
+                ui.horizontal(|ui| {
+                    let logo_size = Vec2::new(46.0, 46.0);
+                    let (logo_rect, _) = ui.allocate_exact_size(logo_size, egui::Sense::hover());
+                    let painter = ui.painter();
+                    if let Some(ref tex) = self.state.logo_texture {
+                        widgets::paint_cover_image_cropped(
+                            painter,
+                            logo_rect,
+                            tex,
+                            0.5,
+                            CornerRadius::same(8),
+                        );
+                        painter.rect_stroke(
+                            logo_rect,
+                            CornerRadius::same(8),
+                            Stroke::new(1.5, theme::with_alpha(theme::ACCENT_PINK, 165)),
+                            StrokeKind::Inside,
+                        );
+                    } else {
+                        painter.rect_filled(logo_rect, CornerRadius::same(8), theme::BG_SURFACE_2);
+                        painter.rect_stroke(
+                            logo_rect,
+                            CornerRadius::same(8),
+                            Stroke::new(1.5, theme::ACCENT_PINK),
+                            StrokeKind::Inside,
+                        );
+                        painter.text(
+                            logo_rect.center(),
+                            Align2::CENTER_CENTER,
+                            "VI",
+                            theme::font_display(20.0),
+                            theme::ACCENT_GOLD,
+                        );
+                    }
+
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 1.0;
+                        ui.label(
+                            RichText::new("GRAND THEFT AUTO VI")
+                                .font(theme::font_display(12.5))
+                                .color(theme::TEXT_PRIMARY),
+                        );
+                        ui.label(
+                            RichText::new("Hustler Native Launcher")
+                                .font(theme::font_body(11.0))
+                                .color(theme::ACCENT_PINK),
+                        );
+                        let rel = self
+                            .state
+                            .bootstrap
+                            .as_ref()
+                            .and_then(|b| b.get("release_version"))
+                            .and_then(|v| v.as_u64())
+                            .map(|r| format!("Release {r}"))
+                            .unwrap_or_else(|| "Port".to_string());
+                        let vise = self
+                            .state
+                            .bootstrap
+                            .as_ref()
+                            .and_then(|b| b.get("vise_version"))
+                            .and_then(|v| v.as_str())
+                            .map(|v| format!(" · VISE {v}"))
+                            .unwrap_or_default();
+                        ui.label(
+                            RichText::new(format!("{rel}{vise}"))
+                                .font(theme::font_mono(10.0))
+                                .color(theme::TEXT_MUTED),
+                        );
+                    });
+                });
+
+                ui.add_space(10.0);
+
+                // Console Tier + Active Runner quick pill
+                Frame::new()
+                    .fill(theme::BG_SURFACE_1)
+                    .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                    .corner_radius(CornerRadius::same(8))
+                    .inner_margin(Margin::symmetric(10, 7))
+                    .show(ui, |ui| {
+                        ui.set_min_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            let tone = match self.state.console_tier {
+                                ConsoleTier::SeriesX => BadgeTone::Teal,
+                                ConsoleTier::SeriesS => BadgeTone::Gold,
+                            };
+                            widgets::pill_badge(ui, self.state.console_tier.display_name(), tone);
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if widgets::ghost_button(ui, "Switch").clicked() {
+                                        self.state.navigate(Route::Runners);
+                                    }
+                                },
+                            );
+                        });
+                        ui.add_space(3.0);
+                        ui.label(
+                            RichText::new(self.state.active_runner_name())
+                                .font(theme::font_body(11.5))
+                                .color(theme::TEXT_SECONDARY),
+                        );
+                    });
+
+                ui.add_space(12.0);
+                ui.label(
+                    RichText::new("NAVIGATION")
+                        .font(theme::font_semibold(10.0))
+                        .color(theme::TEXT_MUTED),
+                );
+                ui.add_space(4.0);
+
+                // 6 Navigation items with active 3px sunset bar + live count/warn/dirty pills
+                for &route in Route::ALL {
+                    let active = self.state.active_route == route;
+                    let is_dirty = self.state.dirty_drafts.contains_key(&route);
+                    let row_size = Vec2::new(ui.available_width(), 38.0);
+                    let (rect, resp) = ui.allocate_exact_size(row_size, egui::Sense::click());
+                    if resp.hovered() {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    if resp.clicked() {
+                        self.state.navigate(route);
+                    }
+
+                    let painter = ui.painter();
+                    let bg = if active {
+                        theme::with_alpha(theme::ACCENT_PINK, 36)
+                    } else if resp.hovered() {
+                        theme::BG_SURFACE_2
+                    } else {
+                        Color32::TRANSPARENT
+                    };
+                    painter.rect_filled(rect, CornerRadius::same(8), bg);
+                    if active {
+                        let bar = Rect::from_min_max(
+                            Pos2::new(rect.left() + 1.0, rect.top() + 7.0),
+                            Pos2::new(rect.left() + 4.5, rect.bottom() - 7.0),
+                        );
+                        painter.rect_filled(bar, CornerRadius::same(2), theme::ACCENT_PINK);
+                        painter.rect_stroke(
+                            rect,
+                            CornerRadius::same(8),
+                            Stroke::new(1.0, theme::with_alpha(theme::ACCENT_PINK, 95)),
+                            StrokeKind::Inside,
+                        );
+                    }
+
+                    widgets::paint_nav_icon(
+                        painter,
+                        Pos2::new(rect.left() + 20.0, rect.center().y),
+                        route,
+                        if active {
+                            theme::ACCENT_PINK
+                        } else {
+                            theme::TEXT_MUTED
+                        },
+                    );
+                    painter.text(
+                        Pos2::new(rect.left() + 36.0, rect.center().y),
+                        Align2::LEFT_CENTER,
+                        route.label(),
+                        theme::font_semibold(13.0),
+                        if active {
+                            theme::TEXT_PRIMARY
+                        } else {
+                            theme::TEXT_SECONDARY
+                        },
+                    );
+
+                    // Right-aligned badge indicator
+                    let badge_info: Option<(String, Color32)> = if is_dirty {
+                        Some(("●".to_string(), theme::ACCENT_GOLD))
+                    } else {
+                        match route {
+                            Route::Controls if self.state.nav_badges.controls_conflicts > 0 => {
+                                Some((
+                                    self.state.nav_badges.controls_conflicts.to_string(),
+                                    theme::ACCENT_CRIMSON,
+                                ))
+                            }
+                            Route::Mods if self.state.nav_badges.mods_warnings > 0 => Some((
+                                self.state.nav_badges.mods_warnings.to_string(),
+                                theme::ACCENT_GOLD,
+                            )),
+                            Route::Diagnostics if self.state.nav_badges.diag_alerts > 0 => Some((
+                                self.state.nav_badges.diag_alerts.to_string(),
+                                theme::ACCENT_GOLD,
+                            )),
+                            Route::Graphics if self.state.nav_badges.graphics_modified > 0 => {
+                                Some((
+                                    self.state.nav_badges.graphics_modified.to_string(),
+                                    theme::ACCENT_TEAL,
+                                ))
+                            }
+                            _ => None,
+                        }
+                    };
+                    if let Some((txt, col)) = badge_info {
+                        painter.text(
+                            Pos2::new(rect.right() - 10.0, rect.center().y),
+                            Align2::RIGHT_CENTER,
+                            txt,
+                            theme::font_semibold(11.5),
+                            col,
+                        );
+                    }
+                    ui.add_space(2.0);
+                }
+
+                // Bottom pinned Play & Status Dock
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+                    ui.add_space(2.0);
+
+                    // Live Console Drawer toggle
+                    let console_lbl = if self.state.console_drawer.open {
+                        format!("Hide Live Console ({})", self.state.console_drawer.lines.len())
+                    } else {
+                        format!("Live Console ({})", self.state.console_drawer.lines.len())
+                    };
+                    if ui
+                        .add_sized(
+                            Vec2::new(ui.available_width(), 28.0),
+                            egui::Button::new(
+                                RichText::new(console_lbl)
+                                    .font(theme::font_mono(11.0))
+                                    .color(theme::TEXT_SECONDARY),
+                            )
+                            .fill(theme::BG_SURFACE_1)
+                            .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                            .corner_radius(CornerRadius::same(7)),
+                        )
+                        .clicked()
+                    {
+                        self.state.console_drawer.open = !self.state.console_drawer.open;
+                    }
+
+                    ui.add_space(6.0);
+
+                    // Pinned Primary Play CTA
+                    let running = self.state.is_game_running();
+                    let play_label = if running {
+                        "GAME RUNNING"
+                    } else {
+                        "PLAY GTA VI"
+                    };
+                    let sub_label = if running {
+                        self.state
+                            .game_state
+                            .pid
+                            .map(|p| format!("PID {p} · Safety Lock On"))
+                            .unwrap_or_else(|| "Active Session".to_string())
+                    } else {
+                        format!("{} · Direct Parity", self.state.console_tier.display_name())
+                    };
+                    if widgets::gradient_cta_button(
+                        ui,
+                        play_label,
+                        Some(&sub_label),
+                        Vec2::new(ui.available_width(), 46.0),
+                        !running,
+                    )
+                    .clicked()
+                    {
+                        self.state.request_launch(LaunchMode::Normal);
+                    }
+
+                    ui.add_space(6.0);
+
+                    // Status indicator line
+                    ui.horizontal(|ui| {
+                        let (dot_col, status_txt) = if running {
+                            (theme::ACCENT_GOLD, "Session Active (Locked)")
+                        } else if self.state.has_any_dirty() {
+                            (theme::ACCENT_PINK, "Unsaved Drafts")
+                        } else {
+                            (theme::ACCENT_MINT, "Ready to Launch")
+                        };
+                        let (dot_r, _) = ui.allocate_exact_size(Vec2::splat(10.0), egui::Sense::hover());
+                        ui.painter().circle_filled(dot_r.center(), 4.0, dot_col);
+                        ui.label(
+                            RichText::new(status_txt)
+                                .font(theme::font_semibold(11.5))
+                                .color(dot_col),
+                        );
+                    });
+                });
+            });
+    }
+
+    fn render_global_alerts(&mut self, ui: &mut egui::Ui) {
+        let running = self.state.is_game_running();
+        if running {
+            let detail = match self.state.game_state.pid {
+                Some(pid) => format!(
+                    "Game process active (PID {pid}). Profile switches, mod ops, settings.ini, and restart-only configs are locked to prevent file corruption."
+                ),
+                None => "Active game lockfile detected. File-mutating actions are read-only until the game exits.".to_string(),
+            };
+            widgets::callout_banner(
+                ui,
+                BadgeTone::Gold,
+                "Game-Running Safety Lock Active",
+                &detail,
+                None,
+            );
+            ui.add_space(6.0);
+        }
+
+        // VISE frame_gen_compat conflict alert
+        let vise_fg_conflict = self
+            .state
+            .preflight
+            .as_ref()
+            .and_then(|p| p.get("vise_fg_conflict"))
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        if vise_fg_conflict && !running {
+            if widgets::callout_banner(
+                ui,
+                BadgeTone::Coral,
+                "DLSS Frame Generation Blocked by bin\\vise.ini",
+                "frame_generation is enabled in settings.ini while vise.ini has frame_gen_compat = off.",
+                Some("Fix (Set safe)"),
+            ) {
+                self.state
+                    .rpc
+                    .call("global:fix_vise_fg", "launch:fix_vise_fg_compat", json!({}));
+            }
+            ui.add_space(6.0);
+        }
+
+        // Stale NGX crash markers alert (`%TEMP%\hustler_dlssnr_ngxf18.marker`)
+        let has_dlssnr_marker = self
+            .state
+            .preflight
+            .as_ref()
+            .and_then(|p| p.get("ngx_dlssnr_marker"))
+            .and_then(|v| v.as_bool())
+            .or_else(|| {
+                self.state
+                    .bootstrap
+                    .as_ref()
+                    .and_then(|b| b.pointer("/alerts/ngx_dlssnr_marker"))
+                    .and_then(|v| v.as_bool())
+            })
+            .unwrap_or(false);
+        if has_dlssnr_marker {
+            if widgets::callout_banner(
+                ui,
+                BadgeTone::Gold,
+                "Stale DLSS 5 Neural Rendering Crash Marker Detected",
+                "%TEMP%\\hustler_dlssnr_ngxf18.marker exists — Hustler will auto-disable Neural Rendering until cleared.",
+                Some("Clear Marker"),
+            ) {
+                self.state.rpc.call(
+                    "global:clear_marker",
+                    "launch:clear_crash_marker",
+                    json!({ "marker": "dlssnr" }),
+                );
+            }
+            ui.add_space(6.0);
+        }
+
+        // Unsaved drafts bar
+        if self.state.has_any_dirty() {
+            let count = self.state.total_dirty_count();
+            if widgets::callout_banner(
+                ui,
+                BadgeTone::Pink,
+                &format!("{count} Unsaved Draft Change(s)"),
+                "Review diffs or apply changes before launching the game.",
+                Some("Review & Save"),
+            ) {
+                self.state.diff_confirm = Some(DiffConfirmRequest {
+                    context: DiffConfirmContext::ViewChanges,
+                });
+            }
+            ui.add_space(6.0);
+        }
+    }
+
+    fn render_console_drawer(&mut self, ui: &mut egui::Ui) {
+        if !self.state.console_drawer.open {
+            return;
+        }
+        Panel::bottom("live_console_drawer")
+            .resizable(true)
+            .min_size(140.0)
+            .max_size(380.0)
+            .default_size(self.state.console_drawer.height)
+            .frame(
+                Frame::new()
+                    .fill(theme::BG_RAIL)
+                    .stroke(Stroke::new(1.0, theme::BORDER_STRONG))
+                    .inner_margin(Margin::symmetric(12, 8)),
+            )
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("LIVE LAUNCH CONSOLE")
+                            .font(theme::font_semibold(11.5))
+                            .color(theme::ACCENT_TEAL),
+                    );
+                    widgets::pill_badge(
+                        ui,
+                        &format!("{} lines", self.state.console_drawer.lines.len()),
+                        BadgeTone::Neutral,
+                    );
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.state.console_drawer.filter)
+                            .hint_text("Filter console...")
+                            .desired_width(180.0),
+                    );
+                    ui.checkbox(&mut self.state.console_drawer.follow_tail, "Follow");
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if widgets::ghost_button(ui, "Close").clicked() {
+                            self.state.console_drawer.open = false;
+                        }
+                        if widgets::ghost_button(ui, "Clear").clicked() {
+                            self.state.console_drawer.clear();
+                        }
+                        if widgets::ghost_button(ui, "Copy").clicked() {
+                            let all: String = self
+                                .state
+                                .console_drawer
+                                .lines
+                                .iter()
+                                .map(|l| ansi::strip_ansi_str(l))
+                                .collect::<Vec<_>>()
+                                .join("\n");
+                            ui.ctx().copy_text(all);
+                        }
+                    });
+                });
+                ui.add_space(4.0);
+
+                let filter_low = self.state.console_drawer.filter.trim().to_ascii_lowercase();
+                let mut scroll = ScrollArea::vertical()
+                    .id_salt("console_drawer_scroll")
+                    .auto_shrink([false, false]);
+                if self.state.console_drawer.follow_tail {
+                    scroll = scroll.stick_to_bottom(true);
+                }
+
+                if self.state.console_drawer.lines.is_empty() {
+                    scroll.show(ui, |ui| {
+                        ui.label(
+                            RichText::new("No live output yet - click PLAY GTA VI or open Diagnostics -> Log Inspector.")
+                                .font(theme::font_mono(11.5))
+                                .color(theme::TEXT_MUTED),
+                        );
+                    });
+                } else {
+                    let matched: Vec<usize> = self
+                        .state
+                        .console_drawer
+                        .lines
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(idx, l)| {
+                            if filter_low.is_empty()
+                                || l.to_ascii_lowercase().contains(&filter_low)
+                            {
+                                Some(idx)
+                            } else {
+                                None
+                            }
+                        })
+                        .collect();
+                    let total = matched.len();
+                    scroll.show_rows(ui, 16.0, total, |ui, row_range| {
+                        for row_idx in row_range {
+                            if let Some(line) = self.state.console_drawer.lines.get(matched[row_idx])
+                            {
+                                ui.label(ansi::ansi_line_to_layout_job(
+                                    line,
+                                    11.5,
+                                    theme::TEXT_SECONDARY,
+                                ));
+                            }
+                        }
+                    });
+                }
+            });
+    }
+
+    fn render_toasts(&mut self, ctx: &egui::Context) {
+        self.state.prune_expired_toasts();
+        if self.state.toasts.is_empty() {
+            return;
+        }
+        let mut dismiss_id: Option<u64> = None;
+        Area::new(Id::unique("toast_stack"))
+            .anchor(Align2::RIGHT_BOTTOM, Vec2::new(-16.0, -16.0))
+            .order(Order::Foreground)
+            .show(ctx, |ui| {
+                ui.set_max_width(360.0);
+                for toast in &self.state.toasts {
+                    Frame::new()
+                        .fill(theme::BG_SURFACE_2)
+                        .stroke(Stroke::new(1.2, toast.tone.border()))
+                        .corner_radius(CornerRadius::same(10))
+                        .inner_margin(Margin::symmetric(12, 9))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.vertical(|ui| {
+                                    ui.label(
+                                        RichText::new(&toast.title)
+                                            .font(theme::font_semibold(12.5))
+                                            .color(toast.tone.accent()),
+                                    );
+                                    if !toast.message.is_empty() {
+                                        ui.label(
+                                            RichText::new(&toast.message)
+                                                .font(theme::font_body(11.5))
+                                                .color(theme::TEXT_SECONDARY),
+                                        );
+                                    }
+                                });
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::TOP),
+                                    |ui| {
+                                        if widgets::ghost_button(ui, "✕").clicked() {
+                                            dismiss_id = Some(toast.id);
+                                        }
+                                    },
+                                );
+                            });
+                        });
+                    ui.add_space(6.0);
+                }
+            });
+        if let Some(id) = dismiss_id {
+            self.state.toasts.retain(|t| t.id != id);
+        }
+        // Only schedule repaint while a toast is actively ticking down!
+        if !self.state.toasts.is_empty() {
+            ctx.request_repaint_after(Duration::from_millis(250));
+        }
+    }
+
+    fn handle_screenshot_qa(&mut self, ctx: &egui::Context) {
+        let Some(ref job) = self.screenshot_job else {
+            return;
+        };
+        self.screenshot_frames += 1;
+
+        let hydrated = self.state.cover_art_loaded
+            && self.state.preflight.is_some()
+            && self.state.view_ready_for_screenshot;
+        if hydrated {
+            self.screenshot_ready_frames += 1;
+        }
+
+        // Wait 6 full settle frames AFTER active view + cover art + preflight hydrate
+        // so egui modals, scroll areas, and layouts finish sizing cleanly (#88.1).
+        let elapsed = self.screenshot_started_at.elapsed();
+        let ready = self.screenshot_ready_frames >= 6;
+        let timed_out = self.screenshot_frames >= 10 && elapsed >= Duration::from_millis(4000);
+
+        if !self.screenshot_requested && (ready || timed_out) {
+            self.screenshot_requested = true;
+            let out_path = job.out_path.clone();
+            let emitter = self.state.app_ctx.emitter.clone();
+            ctx.request_screenshot(move |img| {
+                let w = img.width() as u32;
+                let h = img.height() as u32;
+                if let Some(parent) = out_path.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                match image::save_buffer(
+                    &out_path,
+                    img.as_raw(),
+                    w,
+                    h,
+                    image::ColorType::Rgba8,
+                ) {
+                    Ok(()) => eprintln!(
+                        "[native-screenshot] Saved {} ({}x{})",
+                        out_path.display(),
+                        w,
+                        h
+                    ),
+                    Err(err) => eprintln!(
+                        "[native-screenshot] Failed saving {}: {err}",
+                        out_path.display()
+                    ),
+                }
+                emitter.request_force_close();
+            });
+        }
+
+        if !self.screenshot_requested {
+            ctx.request_repaint_after(Duration::from_millis(80));
+        } else {
+            // Keep repainting briefly until the next frame flushes the screenshot callback.
+            ctx.request_repaint_after(Duration::from_millis(50));
+        }
+    }
+}
+
+impl eframe::App for LauncherApp {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        self.init_hwnd_once(frame);
+        self.drain_cover_art(&ctx);
+        self.drain_host_events(&ctx);
+        self.drain_rpc_responses();
+        self.process_pending_actions(&ctx);
+
+        // Dirty-close guard (cancels native Win32 close if drafts are unsaved)
+        if ctx.input(|i| i.viewport().close_requested()) && !self.force_closing {
+            if self.state.has_any_dirty() {
+                ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+                self.state.diff_confirm = Some(DiffConfirmRequest {
+                    context: DiffConfirmContext::WindowClose,
+                });
+            } else {
+                self.state.app_ctx.locks.stop();
+            }
+        }
+
+        // 1. Left Rail
+        self.render_left_rail(ui);
+
+        // 2. Optional Collapsible Live Console Drawer
+        self.render_console_drawer(ui);
+
+        // 3. Main Workspace Canvas
+        CentralPanel::default()
+            .frame(
+                Frame::new()
+                    .fill(theme::BG_CANVAS)
+                    .inner_margin(Margin::symmetric(18, 16)),
+            )
+            .show(ui, |ui| {
+                self.render_global_alerts(ui);
+
+                match self.state.active_route {
+                    Route::Home => self.home_view.ui(ui, &mut self.state),
+                    Route::Runners => self.runners_view.ui(ui, &mut self.state),
+                    Route::Graphics => self.graphics_view.ui(ui, &mut self.state),
+                    Route::Controls => self.controls_view.ui(ui, &mut self.state),
+                    Route::Mods => self.mods_view.ui(ui, &mut self.state),
+                    Route::Diagnostics => self.diagnostics_view.ui(ui, &mut self.state),
+                }
+            });
+
+        // 4. Global Modals, Drag-and-Drop Overlay & Toasts
+        modals::diff_confirm::show(&ctx, &mut self.state);
+        modals::license_setup::show(&ctx, &mut self.state);
+        self.handle_os_drag_and_drop(&ctx);
+        self.render_toasts(&ctx);
+
+        // 5. Automated Native Screenshot QA Hook
+        self.handle_screenshot_qa(&ctx);
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        // Ensure any live log tail thread is stopped cleanly on shutdown.
+        let _ = crate::services::logs::handle(
+            "unsubscribe_live",
+            json!({}),
+            &self.state.app_ctx,
+        );
+        self.state.app_ctx.locks.stop();
+        self.key_capture = None;
+    }
+}
