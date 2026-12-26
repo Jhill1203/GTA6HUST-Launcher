@@ -23,7 +23,7 @@ pub fn handle(op: &str, params: Value, ctx: &AppContext) -> ApiResult<Value> {
         "get_schema" => handle_get_schema(),
         "get_state" => handle_get_state(params, ctx),
         "apply_changes" => handle_apply_changes(params, ctx),
-        "list_presets" => presets::list_presets(ctx),
+        "list_presets" => presets::list_presets(params, ctx),
         "save_preset" => presets::save_preset(params, ctx),
         "apply_preset" => presets::apply_preset(params, ctx),
         "delete_preset" => presets::delete_preset(params, ctx),
@@ -136,6 +136,13 @@ fn handle_get_state(params: Value, ctx: &AppContext) -> ApiResult<Value> {
     }
 
     let launcher_prefs = prefs::load_prefs(&ctx.paths);
+    let active_preset_id = presets::detect_active_preset_id(
+        &values,
+        &schema,
+        &launcher_prefs.graphics_presets,
+        tier,
+        exists,
+    );
     let dlss_preset = read_root_txt_clean(&ctx.paths.dlss_preset_txt(), "a");
     let rr_preset = read_root_txt_clean(&ctx.paths.rr_preset_txt(), "a");
     let rays = read_root_txt_clean(&ctx.paths.rays_txt(), "n");
@@ -159,6 +166,7 @@ fn handle_get_state(params: Value, ctx: &AppContext) -> ApiResult<Value> {
     Ok(json!({
         "console": tier.as_str(),
         "active_console": ctx.paths.read_console_tier().as_str(),
+        "active_preset_id": active_preset_id,
         "settings_ini_path": ini_path.display().to_string(),
         "settings_ini_exists": exists,
         "values": values,
@@ -714,6 +722,130 @@ mod tests {
         );
 
         handle("delete_preset", json!({ "preset_id": pid }), &ctx).unwrap();
-        assert_eq!(handle("list_presets", json!({}), &ctx).unwrap().as_array().unwrap().len(), 0);
+        let listed = handle("list_presets", json!({ "console": "x" }), &ctx).unwrap();
+        let arr = listed["presets"].as_array().unwrap();
+        // 4 immutable built-in presets remain, 0 user presets
+        assert_eq!(arr.len(), 4);
+        assert!(arr.iter().all(|p| p["builtin"] == true));
+        assert_eq!(listed["active_preset_id"], "custom");
+    }
+
+    #[test]
+    fn builtin_hardware_presets_apply_detect_and_guard_deletion() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path().join("port");
+        let ctx = AppContext::new_for_test(root.clone());
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(ctx.paths.console_txt(), b"x\r\n").unwrap();
+
+        // Initially clean Series X -> auto-detects builtin:series_x
+        let st0 = handle("get_state", json!({ "console": "x" }), &ctx).unwrap();
+        assert_eq!(st0["active_preset_id"], "builtin:series_x");
+
+        // Uninitialized Series S -> auto-detects builtin:series_s
+        let st_s0 = handle("get_state", json!({ "console": "s" }), &ctx).unwrap();
+        assert_eq!(st_s0["active_preset_id"], "builtin:series_s");
+
+        // Preserve an unrelated user env override before applying PS5 preset
+        let mut lp = prefs::load_prefs(&ctx.paths);
+        lp.env_overrides
+            .insert("LARP_TILE_HEAP_MB".to_string(), "16384".to_string());
+        prefs::save_prefs(&ctx, &lp).unwrap();
+
+        // 1. Apply PS5 preset (with default apply_ps5_env = true)
+        let ps5 = handle(
+            "apply_preset",
+            json!({ "id": "builtin:ps5", "console": "x", "apply_ps5_env": true }),
+            &ctx,
+        )
+        .unwrap();
+        assert_eq!(ps5["applied_preset_id"], "builtin:ps5");
+        assert_eq!(ps5["applied_ps5_env"], true);
+        assert_eq!(ps5["active_preset_id"], "builtin:ps5");
+        assert_eq!(std::fs::read_to_string(ctx.paths.rays_txt()).unwrap(), "n\r\n");
+
+        let st_ps5 = handle("get_state", json!({ "console": "x" }), &ctx).unwrap();
+        assert_eq!(st_ps5["active_preset_id"], "builtin:ps5");
+        assert_eq!(st_ps5["values"]["upscaler_mode"], "quality");
+        assert_eq!(st_ps5["values"]["reflection_quality"], "high");
+        assert_eq!(st_ps5["values"]["ray_reconstruction"], "off");
+        assert_eq!(st_ps5["values"]["ds_speaker"], "pad");
+
+        let lp_after_ps5 = prefs::load_prefs(&ctx.paths);
+        assert_eq!(
+            lp_after_ps5.env_overrides.get("LARP_PROMPTS").map(String::as_str),
+            Some("playstation")
+        );
+        assert_eq!(
+            lp_after_ps5.env_overrides.get("LARP_DUALSENSE").map(String::as_str),
+            Some("1")
+        );
+        // Unrelated user override preserved!
+        assert_eq!(
+            lp_after_ps5
+                .env_overrides
+                .get("LARP_TILE_HEAP_MB")
+                .map(String::as_str),
+            Some("16384")
+        );
+
+        // 2. Apply PS5 Pro preset (with apply_ps5_env = false -> graphics applied, rays synced to y)
+        let ps5_pro = handle(
+            "apply_preset",
+            json!({ "id": "builtin:ps5_pro", "console": "x", "apply_ps5_env": false }),
+            &ctx,
+        )
+        .unwrap();
+        assert_eq!(ps5_pro["applied_preset_id"], "builtin:ps5_pro");
+        assert_eq!(ps5_pro["applied_ps5_env"], false);
+        assert_eq!(ps5_pro["active_preset_id"], "builtin:ps5_pro");
+        assert_eq!(std::fs::read_to_string(ctx.paths.rays_txt()).unwrap(), "y\r\n");
+
+        let st_pro = handle("get_state", json!({ "console": "x" }), &ctx).unwrap();
+        assert_eq!(st_pro["active_preset_id"], "builtin:ps5_pro");
+        assert_eq!(st_pro["values"]["upscaler_mode"], "ultra quality");
+        assert_eq!(st_pro["values"]["ray_reconstruction"], "on");
+        assert_eq!(st_pro["values"]["bvh_quality"], "ultra");
+        assert_eq!(st_pro["values"]["draw_scale"], "125%");
+
+        // 3. Diverging even one graphics key auto-detects "custom"
+        handle(
+            "apply_changes",
+            json!({ "console": "x", "patch": { "frame_rate": "120" } }),
+            &ctx,
+        )
+        .unwrap();
+        let st_custom = handle("get_state", json!({ "console": "x" }), &ctx).unwrap();
+        assert_eq!(st_custom["active_preset_id"], "custom");
+        let listed_custom = handle("list_presets", json!({ "console": "x" }), &ctx).unwrap();
+        assert_eq!(listed_custom["active_preset_id"], "custom");
+
+        // 4. Apply Series S & Series X built-ins cleanly
+        handle(
+            "apply_preset",
+            json!({ "id": "builtin:series_s", "console": "x" }),
+            &ctx,
+        )
+        .unwrap();
+        assert_eq!(
+            handle("get_state", json!({ "console": "x" }), &ctx).unwrap()["active_preset_id"],
+            "builtin:series_s"
+        );
+        handle(
+            "apply_preset",
+            json!({ "id": "builtin:series_x", "console": "x" }),
+            &ctx,
+        )
+        .unwrap();
+        assert_eq!(
+            handle("get_state", json!({ "console": "x" }), &ctx).unwrap()["active_preset_id"],
+            "builtin:series_x"
+        );
+
+        // 5. Built-in presets are immutable and cannot be deleted
+        for bid in ["builtin:series_s", "builtin:series_x", "builtin:ps5", "builtin:ps5_pro"] {
+            let err = handle("delete_preset", json!({ "id": bid }), &ctx).unwrap_err();
+            assert_eq!(err.code, crate::ipc::protocol::ErrorCode::Validation);
+        }
     }
 }

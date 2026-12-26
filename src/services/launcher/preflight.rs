@@ -1,8 +1,10 @@
 use crate::core::config_io::{WritePolicy, patch_ini_file, sha256_file, write_root_txt};
 use crate::core::ini_patch::{Eol, IniOp, IniPatchMode, parse_ini};
 use crate::core::paths::{ConsoleTier, LauncherPaths};
+use crate::core::prefs;
 use crate::ipc::dispatch::AppContext;
 use crate::ipc::protocol::{ApiError, ApiResult};
+use crate::services::graphics::presets::detect_active_preset_for_console;
 use crate::services::graphics::{
     read_effective_ray_reconstruction, read_root_txt_clean, read_vise_frame_gen_compat,
     sync_rays_txt_from_console,
@@ -109,6 +111,9 @@ pub fn get_preflight(ctx: &AppContext) -> ApiResult<Value> {
     let ray_reconstruction = read_effective_ray_reconstruction(paths, tier);
     let dlss_preset = read_root_txt_clean(&paths.dlss_preset_txt(), "a");
     let rr_preset = read_root_txt_clean(&paths.rr_preset_txt(), "a");
+    let active_preset_id = detect_active_preset_for_console(paths, tier);
+    let launcher_prefs = prefs::load_prefs(paths);
+    let resolved_larp_owned = launcher_prefs.entitlements.resolved_larp_owned();
 
     let game_snap = ctx.locks.snapshot();
     let last_run_summary = summarize_last_play_log(paths);
@@ -123,7 +128,13 @@ pub fn get_preflight(ctx: &AppContext) -> ApiResult<Value> {
         && vc_runtime_ok
         && direct3d_ok;
 
-    Ok(json!({
+    let quick_launch = json!({
+        "ray_reconstruction": ray_reconstruction,
+        "dlss_preset": dlss_preset,
+        "rr_preset": rr_preset,
+        "active_preset_id": active_preset_id,
+    });
+    let mut payload = json!({
         "ready": ready,
         "console": tier.as_str(),
         "console_tier": tier.as_str(),
@@ -161,12 +172,14 @@ pub fn get_preflight(ctx: &AppContext) -> ApiResult<Value> {
         "ray_reconstruction": ray_reconstruction,
         "dlss_preset": dlss_preset,
         "rr_preset": rr_preset,
-        "quick_launch": {
-            "ray_reconstruction": ray_reconstruction,
-            "dlss_preset": dlss_preset,
-            "rr_preset": rr_preset,
-        },
-    }))
+    });
+    if let Some(obj) = payload.as_object_mut() {
+        obj.insert("active_preset_id".to_string(), json!(active_preset_id));
+        obj.insert("entitlements".to_string(), json!(launcher_prefs.entitlements));
+        obj.insert("resolved_larp_owned".to_string(), json!(resolved_larp_owned));
+        obj.insert("quick_launch".to_string(), quick_launch);
+    }
+    Ok(payload)
 }
 
 pub fn clear_crash_marker(params: Value, ctx: &AppContext) -> ApiResult<Value> {

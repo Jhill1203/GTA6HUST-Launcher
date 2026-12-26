@@ -115,10 +115,9 @@ pub fn build_launch_env(
                 spec.cache_dir.display().to_string(),
             );
             env.insert("LARP_DSTORAGE_CACHE_GB".to_string(), "200".to_string());
-            env.insert(
-                "LARP_OWNED".to_string(),
-                "9PN4LLBR8RCH,9PLVSSH8849X".to_string(),
-            );
+            if let Some(owned) = prefs.entitlements.resolved_larp_owned() {
+                env.insert("LARP_OWNED".to_string(), owned);
+            }
             env.insert("LARP_WEATHER_FIX".to_string(), "1".to_string());
             env.insert("LARP_RAIN_FIX".to_string(), "1".to_string());
             env.insert("LARP_PARACHUTE_GUARD".to_string(), "1".to_string());

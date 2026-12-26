@@ -6,6 +6,77 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
+pub const ENTITLEMENT_ID_9PN4LLBR8RCH: &str = "9PN4LLBR8RCH";
+pub const ENTITLEMENT_ID_9PLVSSH8849X: &str = "9PLVSSH8849X";
+
+fn default_true() -> bool {
+    true
+}
+
+/// Store/DLC entitlement toggles controlling `LARP_OWNED` on launch (`PLAY.cmd:213`).
+/// Defaults match `PLAY.cmd` parity verbatim (`9PN4LLBR8RCH,9PLVSSH8849X`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EntitlementPrefs {
+    /// Master switch for the Ultimate Edition entitlement bundle (`9PN4LLBR8RCH` + `9PLVSSH8849X`).
+    /// When `false` (and `extra_owned_ids` is empty), `LARP_OWNED` is omitted (Standard Edition).
+    #[serde(default = "default_true")]
+    pub ultimate_edition_enabled: bool,
+    /// Ultimate Edition Pack 1 (`9PN4LLBR8RCH`).
+    #[serde(default = "default_true")]
+    pub pack_9pn4llbr8rch: bool,
+    /// Ultimate Edition Pack 2 (`9PLVSSH8849X`).
+    #[serde(default = "default_true")]
+    pub pack_9plvssh8849x: bool,
+    /// Optional additional Microsoft Store entitlement IDs appended to `LARP_OWNED`.
+    #[serde(default)]
+    pub extra_owned_ids: Vec<String>,
+}
+
+impl Default for EntitlementPrefs {
+    fn default() -> Self {
+        Self {
+            ultimate_edition_enabled: true,
+            pack_9pn4llbr8rch: true,
+            pack_9plvssh8849x: true,
+            extra_owned_ids: Vec::new(),
+        }
+    }
+}
+
+impl EntitlementPrefs {
+    /// Computes the comma-joined `LARP_OWNED` value from active toggles, or `None` when
+    /// Ultimate Edition (and all packs/extra IDs) are disabled so `LARP_OWNED` is omitted.
+    pub fn resolved_larp_owned(&self) -> Option<String> {
+        let mut ids: Vec<String> = Vec::new();
+        if self.ultimate_edition_enabled {
+            if self.pack_9pn4llbr8rch {
+                ids.push(ENTITLEMENT_ID_9PN4LLBR8RCH.to_string());
+            }
+            if self.pack_9plvssh8849x {
+                ids.push(ENTITLEMENT_ID_9PLVSSH8849X.to_string());
+            }
+        }
+        for raw in &self.extra_owned_ids {
+            let clean = raw.trim().to_ascii_uppercase();
+            if clean.is_empty()
+                || !clean
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            {
+                continue;
+            }
+            if !ids.iter().any(|x| x.eq_ignore_ascii_case(&clean)) {
+                ids.push(clean);
+            }
+        }
+        if ids.is_empty() {
+            None
+        } else {
+            Some(ids.join(","))
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SavedGraphicsPreset {
     pub id: String,
@@ -31,6 +102,9 @@ pub struct LauncherPrefs {
     /// Default `false`: omit `LARP_RR` on launch so `settings.ini` stays unlocked in F10 (#20/#21).
     #[serde(default)]
     pub lock_larp_rr_env: bool,
+    /// Ultimate Edition & store entitlement flags controlling `LARP_OWNED`.
+    #[serde(default)]
+    pub entitlements: EntitlementPrefs,
     /// User-saved graphics presets.
     #[serde(default)]
     pub graphics_presets: Vec<SavedGraphicsPreset>,
@@ -57,6 +131,7 @@ impl Default for LauncherPrefs {
             schema: default_schema(),
             env_overrides: BTreeMap::new(),
             lock_larp_rr_env: false,
+            entitlements: EntitlementPrefs::default(),
             graphics_presets: Vec::new(),
             target_game_monitor: None,
             ui: default_ui_prefs(),

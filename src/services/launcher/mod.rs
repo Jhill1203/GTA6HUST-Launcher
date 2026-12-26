@@ -2,9 +2,10 @@ pub mod preflight;
 pub mod runner;
 pub mod setup;
 
+use crate::core::prefs;
 use crate::ipc::dispatch::AppContext;
 use crate::ipc::protocol::{ApiError, ApiResult};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 pub fn handle(op: &str, params: Value, ctx: &AppContext) -> ApiResult<Value> {
     match op {
@@ -13,6 +14,7 @@ pub fn handle(op: &str, params: Value, ctx: &AppContext) -> ApiResult<Value> {
         "set_game_dir" => preflight::set_game_dir(params, ctx),
         "set_console_tier" => preflight::set_console_tier(params, ctx),
         "fix_vise_fg_compat" => preflight::fix_vise_fg_compat(ctx),
+        "set_entitlements" => handle_set_entitlements(params, ctx),
         "run_setup" => setup::run_setup(params, ctx),
         "play" => runner::play(params, ctx),
         "open_play_cmd_setup" => runner::open_play_cmd_setup(ctx),
@@ -20,6 +22,59 @@ pub fn handle(op: &str, params: Value, ctx: &AppContext) -> ApiResult<Value> {
             "Unknown launch command: launch:{other}"
         ))),
     }
+}
+
+fn handle_set_entitlements(params: Value, ctx: &AppContext) -> ApiResult<Value> {
+    let mut lp = prefs::load_prefs(&ctx.paths);
+
+    if let Some(v) = params
+        .get("ultimate_edition_enabled")
+        .and_then(|v| v.as_bool())
+    {
+        lp.entitlements.ultimate_edition_enabled = v;
+    }
+    if let Some(v) = params.get("pack_9pn4llbr8rch").and_then(|v| v.as_bool()) {
+        lp.entitlements.pack_9pn4llbr8rch = v;
+    }
+    if let Some(v) = params.get("pack_9plvssh8849x").and_then(|v| v.as_bool()) {
+        lp.entitlements.pack_9plvssh8849x = v;
+    }
+    if let Some(arr) = params.get("extra_owned_ids").and_then(|v| v.as_array()) {
+        let mut sanitized = Vec::new();
+        for item in arr {
+            let Some(raw) = item.as_str() else {
+                return Err(ApiError::validation(
+                    "Each entry in `extra_owned_ids` must be a string",
+                ));
+            };
+            let clean = raw.trim().to_ascii_uppercase();
+            if clean.is_empty() {
+                continue;
+            }
+            if !clean
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            {
+                return Err(ApiError::validation(format!(
+                    "Invalid store entitlement ID `{raw}` (only ASCII letters, digits, `-`, and `_` are allowed)"
+                )));
+            }
+            if !sanitized.iter().any(|x: &String| x == &clean) {
+                sanitized.push(clean);
+            }
+        }
+        lp.entitlements.extra_owned_ids = sanitized;
+    }
+
+    prefs::save_prefs(ctx, &lp)?;
+
+    let resolved = lp.entitlements.resolved_larp_owned();
+    let env_override = lp.env_overrides.get("LARP_OWNED").cloned();
+    Ok(json!({
+        "entitlements": lp.entitlements,
+        "resolved_larp_owned": resolved,
+        "env_override": env_override,
+    }))
 }
 
 #[cfg(test)]
@@ -296,5 +351,118 @@ mod tests {
         .unwrap_err();
         assert_eq!(setup_err.code, crate::ipc::protocol::ErrorCode::Validation);
         assert!(setup_err.message.to_lowercase().contains("license"));
+    }
+
+    #[test]
+    fn entitlements_resolved_larp_owned_and_runner_omission_work() {
+        use crate::core::prefs::EntitlementPrefs;
+
+        // 1. Default matches PLAY.cmd:213 parity verbatim
+        let mut ent = EntitlementPrefs::default();
+        assert_eq!(
+            ent.resolved_larp_owned().as_deref(),
+            Some("9PN4LLBR8RCH,9PLVSSH8849X")
+        );
+
+        // 2. Ultimate Edition OFF omits both built-in packs -> None (Standard Edition)
+        ent.ultimate_edition_enabled = false;
+        assert_eq!(ent.resolved_larp_owned(), None);
+
+        // 3. Individual packs toggled under Ultimate Edition ON
+        ent.ultimate_edition_enabled = true;
+        ent.pack_9pn4llbr8rch = true;
+        ent.pack_9plvssh8849x = false;
+        assert_eq!(ent.resolved_larp_owned().as_deref(), Some("9PN4LLBR8RCH"));
+
+        ent.pack_9pn4llbr8rch = false;
+        ent.pack_9plvssh8849x = true;
+        assert_eq!(ent.resolved_larp_owned().as_deref(), Some("9PLVSSH8849X"));
+
+        ent.pack_9plvssh8849x = false;
+        assert_eq!(ent.resolved_larp_owned(), None);
+
+        // 4. Extra custom store IDs (trimmed, uppercased, deduplicated)
+        ent.pack_9pn4llbr8rch = true;
+        ent.extra_owned_ids = vec![
+            " 9pcustom001 ".to_string(),
+            "9PN4LLBR8RCH".to_string(),
+            "9pcustom001".to_string(),
+            "9PEXTRA_02".to_string(),
+        ];
+        assert_eq!(
+            ent.resolved_larp_owned().as_deref(),
+            Some("9PN4LLBR8RCH,9PCUSTOM001,9PEXTRA_02")
+        );
+
+        // 5. IPC launch:set_entitlements + runner.rs build_launch_env integration
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path().join("port");
+        let game = tmp.path().join("GTA6");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&game).unwrap();
+        std::fs::write(root.join("game-dir.txt"), format!("{}\r\n", game.display())).unwrap();
+        let ctx = AppContext::new_for_test(root.clone());
+        let spec = resolve_active_runner_for_tier(&ctx, ConsoleTier::SeriesX).unwrap();
+
+        // Default emits LARP_OWNED
+        let default_prefs = prefs::load_prefs(&ctx.paths);
+        let env_default = build_launch_env(
+            &ctx.paths,
+            &spec,
+            &default_prefs,
+            LaunchMode::Normal,
+            None,
+            &BTreeMap::new(),
+        );
+        assert_eq!(
+            env_default.get("LARP_OWNED").map(String::as_str),
+            Some("9PN4LLBR8RCH,9PLVSSH8849X")
+        );
+
+        // Turn Ultimate Edition OFF via IPC -> LARP_OWNED omitted cleanly!
+        let res = handle(
+            "set_entitlements",
+            json!({ "ultimate_edition_enabled": false }),
+            &ctx,
+        )
+        .unwrap();
+        assert!(res["resolved_larp_owned"].is_null());
+        let updated_prefs = prefs::load_prefs(&ctx.paths);
+        let env_standard = build_launch_env(
+            &ctx.paths,
+            &spec,
+            &updated_prefs,
+            LaunchMode::Normal,
+            None,
+            &BTreeMap::new(),
+        );
+        assert!(!env_standard.contains_key("LARP_OWNED"));
+
+        // Explicit env_overrides["LARP_OWNED"] still wins if set
+        let mut override_prefs = updated_prefs.clone();
+        override_prefs
+            .env_overrides
+            .insert("LARP_OWNED".to_string(), "9PMANUAL999".to_string());
+        let env_manual = build_launch_env(
+            &ctx.paths,
+            &spec,
+            &override_prefs,
+            LaunchMode::Normal,
+            None,
+            &BTreeMap::new(),
+        );
+        assert_eq!(
+            env_manual.get("LARP_OWNED").map(String::as_str),
+            Some("9PMANUAL999")
+        );
+
+        // Invalid extra ID rejected with Validation error
+        let bad = handle(
+            "set_entitlements",
+            json!({ "extra_owned_ids": ["BAD,ID"] }),
+            &ctx,
+        )
+        .unwrap_err();
+        assert_eq!(bad.code, crate::ipc::protocol::ErrorCode::Validation);
     }
 }
