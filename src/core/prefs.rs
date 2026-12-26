@@ -8,6 +8,8 @@ use std::collections::BTreeMap;
 
 pub const ENTITLEMENT_ID_9PN4LLBR8RCH: &str = "9PN4LLBR8RCH";
 pub const ENTITLEMENT_ID_9PLVSSH8849X: &str = "9PLVSSH8849X";
+pub const ULTRAWIDE_LAYOUT_COMPACT_CENTERED: &str = "compact_centered";
+pub const ULTRAWIDE_LAYOUT_FULL_WIDTH: &str = "full_width";
 
 fn default_true() -> bool {
     true
@@ -22,13 +24,13 @@ pub fn default_portwatch_interval() -> String {
 }
 
 fn default_ultrawide_layout() -> String {
-    "compact_centered".to_string()
+    ULTRAWIDE_LAYOUT_COMPACT_CENTERED.to_string()
 }
 
 pub fn normalize_ultrawide_layout_mode(raw: &str) -> &'static str {
     match raw.trim().to_ascii_lowercase().as_str() {
-        "full_width" | "full" | "wide" => "full_width",
-        _ => "compact_centered",
+        "full_width" | "full-width" | "full" | "wide" => ULTRAWIDE_LAYOUT_FULL_WIDTH,
+        _ => ULTRAWIDE_LAYOUT_COMPACT_CENTERED,
     }
 }
 

@@ -109,6 +109,8 @@ fn handle_get_state(params: Value, ctx: &AppContext) -> ApiResult<Value> {
         .unwrap_or(false);
     let vise_fg_conflict =
         fg_active && vise_fg_compat.as_deref().is_some_and(|v| v.eq_ignore_ascii_case("off"));
+    let ultrawide_conflicts =
+        crate::services::mods::mod_configs::detect_hustler_ultrawide_conflicts(&ctx.paths);
 
     let lost_with = std::fs::read_to_string(ctx.paths.lost_with_txt(tier))
         .ok()
@@ -181,6 +183,7 @@ fn handle_get_state(params: Value, ctx: &AppContext) -> ApiResult<Value> {
         "dlss_dlls": dlss_dlls,
         "vise_frame_gen_compat": vise_fg_compat,
         "vise_fg_conflict": vise_fg_conflict,
+        "ultrawide_conflicts": ultrawide_conflicts,
         "crash_markers": crash_markers,
         "lost_with": lost_with,
         "env_locked": env_locked,
@@ -355,7 +358,7 @@ fn handle_reset_defaults(params: Value, ctx: &AppContext) -> ApiResult<Value> {
 
 /// Core validated writer shared by `apply_changes`, `apply_preset`, and `reset_defaults`.
 /// - Enforces strict `423 LOCKED` when game is running.
-/// - Validates every key against the 133-key schema and normalizes legacy `shadow_soft_shadows`.
+/// - Validates every key against the 138-key schema and normalizes legacy `shadow_soft_shadows`.
 /// - Bootstraps missing `data-series-s\7952987A\settings.ini` with `resolution = 1920x1080` (#18.4, #20.3).
 /// - Patches `settings.ini` using `IniPatchMode::FlatWithSectionHints` (#21.1).
 /// - Syncs `rays.txt` strictly from the active console's `ray_reconstruction` state (#20.1, #21.6).
@@ -545,7 +548,7 @@ pub fn read_effective_ray_reconstruction(paths: &LauncherPaths, tier: ConsoleTie
         .unwrap_or(false)
 }
 
-/// Reads a console's `settings.ini` returning `(normalized_map, raw_map)` across all 133 keys.
+/// Reads a console's `settings.ini` returning `(normalized_map, raw_map)` across all 138 keys.
 /// Missing keys report `"default"` in `normalized_map`.
 pub fn read_console_settings_normalized(
     paths: &LauncherPaths,
@@ -846,6 +849,79 @@ mod tests {
         for bid in ["builtin:series_s", "builtin:series_x", "builtin:ps5", "builtin:ps5_pro"] {
             let err = handle("delete_preset", json!({ "id": bid }), &ctx).unwrap_err();
             assert_eq!(err.code, crate::ipc::protocol::ErrorCode::Validation);
+        }
+    }
+
+    #[test]
+    fn ultrawide_custom_resolution_hud_scale_safezone_and_fov_roundtrip() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path().join("port");
+        let ctx = AppContext::new_for_test(root.clone());
+        std::fs::create_dir_all(root.join("bin").join("mods")).unwrap();
+        std::fs::write(ctx.paths.console_txt(), b"x\r\n").unwrap();
+        // Plant fake conflicting third-party ultrawide DLLs inside temp port dir
+        std::fs::write(root.join("bin").join("dxgi.dll"), b"stub").unwrap();
+        std::fs::write(root.join("bin").join("mods").join("HUD169.dll"), b"stub").unwrap();
+
+        let applied = handle(
+            "apply_changes",
+            json!({
+                "console": "x",
+                "patch": {
+                    "resolution": "3840x1200",
+                    "hud_scale": "0.85",
+                    "safezone_min_x": "0.50",
+                    "safezone_min_y": "0.75",
+                    "fov_scale": "1.15",
+                    "loading_art": "fill"
+                },
+                "sync_rays_txt": true
+            }),
+            &ctx,
+        )
+        .unwrap();
+        assert_eq!(applied["ini_changed"], true);
+
+        let st = handle("get_state", json!({ "console": "x" }), &ctx).unwrap();
+        assert_eq!(st["values"]["resolution"], "3840x1200");
+        assert_eq!(st["values"]["hud_scale"], "0.85");
+        assert_eq!(st["values"]["safezone_min_x"], "0.50");
+        assert_eq!(st["values"]["safezone_min_y"], "0.75");
+        assert_eq!(st["values"]["fov_scale"], "1.15");
+        assert_eq!(st["values"]["loading_art"], "fill");
+        let conflicts = st["ultrawide_conflicts"].as_array().unwrap();
+        assert_eq!(conflicts.len(), 2);
+
+        let disk = std::fs::read_to_string(ctx.paths.settings_ini(ConsoleTier::SeriesX)).unwrap();
+        assert!(disk.contains("resolution = 3840x1200"));
+        assert!(disk.contains("hud_scale = 0.85"));
+        assert!(disk.contains("safezone_min_x = 0.50"));
+        assert!(disk.contains("safezone_min_y = 0.75"));
+        assert!(disk.contains("fov_scale = 1.15"));
+        assert!(disk.contains("loading_art = fill"));
+
+        // Out-of-envelope values are rejected cleanly
+        for (k, bad_v) in [
+            ("resolution", "7680x2160"),
+            ("resolution", "320x200"),
+            ("hud_scale", "0.50"),
+            ("hud_scale", "2.50"),
+            ("safezone_min_x", "0.99"),
+            ("safezone_min_y", "0.05"),
+            ("fov_scale", "2.50"),
+            ("loading_art", "stretch"),
+        ] {
+            let err = handle(
+                "apply_changes",
+                json!({ "console": "x", "patch": { k: bad_v } }),
+                &ctx,
+            )
+            .unwrap_err();
+            assert_eq!(
+                err.code,
+                crate::ipc::protocol::ErrorCode::Validation,
+                "Expected validation error for {k}={bad_v}"
+            );
         }
     }
 }

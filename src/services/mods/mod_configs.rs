@@ -233,7 +233,56 @@ const KNOWN_CONFIGS: &[KnownConfigMeta] = &[
         has_hotkeys: true,
         restart_only_keys: &[],
     },
+    KnownConfigMeta {
+        rel_path: "bin/uw-options.ini",
+        title: "VI-Ultrawide Options (External Runners)",
+        format: ModConfigFormat::Ini,
+        patch_mode: IniPatchMode::Flat,
+        default_eol: Eol::Lf,
+        hot_reload: false,
+        game_closed_only: false,
+        has_hotkeys: false,
+        restart_only_keys: &[],
+    },
+    KnownConfigMeta {
+        rel_path: "uw-options.ini",
+        title: "VI-Ultrawide Options (Root)",
+        format: ModConfigFormat::Ini,
+        patch_mode: IniPatchMode::Flat,
+        default_eol: Eol::Lf,
+        hot_reload: false,
+        game_closed_only: false,
+        has_hotkeys: false,
+        restart_only_keys: &[],
+    },
+    KnownConfigMeta {
+        rel_path: "bin/mods/HUD169.ini",
+        title: "HUD169 (16:9 Centered HUD Mod)",
+        format: ModConfigFormat::Ini,
+        patch_mode: IniPatchMode::SectionScoped,
+        default_eol: Eol::Crlf,
+        hot_reload: false,
+        game_closed_only: false,
+        has_hotkeys: true,
+        restart_only_keys: &[],
+    },
 ];
+
+/// Detects external ultrawide / HUD proxy DLLs inside built-in Hustler's `bin\` / `bin\mods\`
+/// that can collide with Hustler's embedded `larp-ultrawide` + Streamline hooks.
+pub fn detect_hustler_ultrawide_conflicts(paths: &LauncherPaths) -> Vec<String> {
+    let candidates = [
+        ("bin/dxgi.dll", paths.bin_dir().join("dxgi.dll")),
+        ("bin/mods/dxgi.dll", paths.bin_mods_dir().join("dxgi.dll")),
+        ("bin/mods/HUD169.dll", paths.bin_mods_dir().join("HUD169.dll")),
+        ("bin/mods/ViceWide.dll", paths.bin_mods_dir().join("ViceWide.dll")),
+    ];
+    candidates
+        .into_iter()
+        .filter(|(_, p)| p.is_file())
+        .map(|(rel, _)| rel.to_string())
+        .collect()
+}
 
 fn find_known_meta(rel_path: &str) -> Option<&'static KnownConfigMeta> {
     let norm = rel_path.replace('\\', "/");
@@ -290,6 +339,19 @@ pub fn get_mod_config(ctx: &AppContext, rel_path: &str) -> ApiResult<Value> {
         None
     };
 
+    let ultrawide_conflicts = detect_hustler_ultrawide_conflicts(&ctx.paths);
+    let ultrawide_conflict_warning = if !ultrawide_conflicts.is_empty()
+        && (norm.to_ascii_lowercase().ends_with("uw-options.ini")
+            || norm.to_ascii_lowercase().ends_with("hud169.ini"))
+    {
+        Some(format!(
+            "Detected {} inside built-in Hustler. Hustler natively integrates ultrawide, HUD scale, and safezone centering in bin\\hustler_game.dll — external dxgi.dll / HUD169.dll proxies may conflict with Streamline or cause Hustler's byte-check to fall back to 16:9.",
+            ultrawide_conflicts.join(", ")
+        ))
+    } else {
+        None
+    };
+
     Ok(json!({
         "path": norm,
         "title": meta.map(|m| m.title).unwrap_or_else(|| Path::new(&norm).file_name().and_then(|n| n.to_str()).unwrap_or("Config")),
@@ -300,6 +362,7 @@ pub fn get_mod_config(ctx: &AppContext, rel_path: &str) -> ApiResult<Value> {
         "has_hotkeys": meta.map(|m| m.has_hotkeys).unwrap_or(false),
         "restart_only_keys": meta.map(|m| m.restart_only_keys).unwrap_or(&[]),
         "fg_compat_warning": fg_compat_warning,
+        "ultrawide_conflict_warning": ultrawide_conflict_warning,
         "fields": fields,
         "entries": fields,
         "raw": raw_text,
@@ -697,6 +760,142 @@ fn build_ini_fields(
 ) -> Vec<ConfigFieldSchema> {
     let parsed = parse_ini(raw_bytes);
 
+    if norm.to_ascii_lowercase().ends_with("uw-options.ini") {
+        let get = |k: &str| parsed.get_flat(k).unwrap_or("").to_string();
+        return vec![
+            ConfigFieldSchema {
+                key: "auto_res".into(),
+                section: None,
+                label: "Auto Monitor Resolution".into(),
+                description: "Use primary monitor native resolution when res_x/res_y are empty.".into(),
+                kind: "bool".into(),
+                value: get("auto_res"),
+                default_value: Some("true".into()),
+                min: None,
+                max: None,
+                options: None,
+                hot_reload: false,
+            },
+            ConfigFieldSchema {
+                key: "res_x".into(),
+                section: None,
+                label: "Custom Width (res_x)".into(),
+                description: "Explicit width in pixels (640-7680). Leave empty for auto_res.".into(),
+                kind: "string".into(),
+                value: get("res_x"),
+                default_value: Some("".into()),
+                min: Some(640.0),
+                max: Some(7680.0),
+                options: None,
+                hot_reload: false,
+            },
+            ConfigFieldSchema {
+                key: "res_y".into(),
+                section: None,
+                label: "Custom Height (res_y)".into(),
+                description: "Explicit height in pixels (360-4320). Leave empty for auto_res.".into(),
+                kind: "string".into(),
+                value: get("res_y"),
+                default_value: Some("".into()),
+                min: Some(360.0),
+                max: Some(4320.0),
+                options: None,
+                hot_reload: false,
+            },
+            ConfigFieldSchema {
+                key: "hud_scale".into(),
+                section: None,
+                label: "HUD & Menu Scale".into(),
+                description: "UI scale multiplier (0.8 - 2.0; empty or 1 = 4K proportions).".into(),
+                kind: "float".into(),
+                value: get("hud_scale"),
+                default_value: Some("".into()),
+                min: Some(0.8),
+                max: Some(2.0),
+                options: None,
+                hot_reload: false,
+            },
+            ConfigFieldSchema {
+                key: "fov_scale".into(),
+                section: None,
+                label: "Camera FOV Multiplier".into(),
+                description: "Global FOV scale (0.5 - 2.0; empty = unchanged).".into(),
+                kind: "float".into(),
+                value: get("fov_scale"),
+                default_value: Some("".into()),
+                min: Some(0.5),
+                max: Some(2.0),
+                options: None,
+                hot_reload: false,
+            },
+            ConfigFieldSchema {
+                key: "safezone_min_x".into(),
+                section: None,
+                label: "Safe Zone Min X".into(),
+                description: "Lowers Display Safe Zone horizontal floor (0.1 - 0.93; 0.5 centers 16:9 on 32:9).".into(),
+                kind: "float".into(),
+                value: get("safezone_min_x"),
+                default_value: Some("".into()),
+                min: Some(0.1),
+                max: Some(0.93),
+                options: None,
+                hot_reload: false,
+            },
+            ConfigFieldSchema {
+                key: "safezone_min_y".into(),
+                section: None,
+                label: "Safe Zone Min Y".into(),
+                description: "Lowers Display Safe Zone vertical floor (0.1 - 0.93).".into(),
+                kind: "float".into(),
+                value: get("safezone_min_y"),
+                default_value: Some("".into()),
+                min: Some(0.1),
+                max: Some(0.93),
+                options: None,
+                hot_reload: false,
+            },
+            ConfigFieldSchema {
+                key: "loading_art".into(),
+                section: None,
+                label: "Loading Screen Art".into(),
+                description: "fit = full 16:9 art with sidebars; fill = zoomed to fill screen.".into(),
+                kind: "enum".into(),
+                value: get("loading_art"),
+                default_value: Some("fit".into()),
+                min: None,
+                max: None,
+                options: Some(vec!["fit".into(), "fill".into()]),
+                hot_reload: false,
+            },
+            ConfigFieldSchema {
+                key: "borderless_fullscreen".into(),
+                section: None,
+                label: "Borderless Fullscreen".into(),
+                description: "fit/true = preserve aspect with bars; stretch = fill monitor; false = off.".into(),
+                kind: "enum".into(),
+                value: get("borderless_fullscreen"),
+                default_value: Some("".into()),
+                min: None,
+                max: None,
+                options: Some(vec!["".into(), "true".into(), "stretch".into(), "false".into()]),
+                hot_reload: false,
+            },
+            ConfigFieldSchema {
+                key: "disable_upscaling".into(),
+                section: None,
+                label: "Disable Upscaling".into(),
+                description: "off = unchanged; game = disable built-in upscaling; full = native render.".into(),
+                kind: "enum".into(),
+                value: get("disable_upscaling"),
+                default_value: Some("off".into()),
+                min: None,
+                max: None,
+                options: Some(vec!["off".into(), "game".into(), "full".into()]),
+                hot_reload: false,
+            },
+        ];
+    }
+
     if norm.eq_ignore_ascii_case("bin/vise.ini") {
         let get = |sec: &str, k: &str, def: &str| -> String {
             parsed
@@ -926,4 +1125,57 @@ fn check_vise_fg_compat_warning(paths: &LauncherPaths, vise_bytes: &[u8]) -> Opt
         ));
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    #[test]
+    fn detects_hustler_ultrawide_conflicts_and_parses_uw_options_fields() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path().join("port");
+        let bin = root.join("bin");
+        let mods_dir = bin.join("mods");
+        std::fs::create_dir_all(&mods_dir).unwrap();
+        let paths = LauncherPaths::new(root.clone(), None);
+
+        // Clean directory -> zero conflicts
+        assert!(detect_hustler_ultrawide_conflicts(&paths).is_empty());
+
+        // Add unrelated DLL -> still zero conflicts
+        std::fs::write(bin.join("d3d12.dll"), b"ok").unwrap();
+        assert!(detect_hustler_ultrawide_conflicts(&paths).is_empty());
+
+        // Add conflicting ultrawide companion DLLs
+        std::fs::write(bin.join("dxgi.dll"), b"uw").unwrap();
+        std::fs::write(mods_dir.join("HUD169.dll"), b"hud").unwrap();
+        std::fs::write(mods_dir.join("ViceWide.dll"), b"vw").unwrap();
+        let conflicts = detect_hustler_ultrawide_conflicts(&paths);
+        assert_eq!(conflicts.len(), 3);
+        assert!(conflicts.iter().any(|c| c.contains("dxgi.dll")));
+        assert!(conflicts.iter().any(|c| c.contains("HUD169.dll")));
+        assert!(conflicts.iter().any(|c| c.contains("ViceWide.dll")));
+
+        // Verify typed uw-options.ini field extraction
+        let uw_ini = b"auto_res = false\nres_x = 3440\nres_y = 1440\nhud_scale = 0.90\nfov_scale = 1.10\nsafezone_min_x = 0.75\nsafezone_min_y = 0.93\nloading_art = fill\n";
+        let meta = find_known_meta("bin/uw-options.ini");
+        assert!(meta.is_some());
+        let fields = build_ini_fields("bin/uw-options.ini", uw_ini, meta);
+        let find_val = |k: &str| {
+            fields
+                .iter()
+                .find(|f| f.key == k)
+                .map(|f| f.value.as_str())
+        };
+        assert_eq!(find_val("auto_res"), Some("false"));
+        assert_eq!(find_val("res_x"), Some("3440"));
+        assert_eq!(find_val("res_y"), Some("1440"));
+        assert_eq!(find_val("hud_scale"), Some("0.90"));
+        assert_eq!(find_val("fov_scale"), Some("1.10"));
+        assert_eq!(find_val("safezone_min_x"), Some("0.75"));
+        assert_eq!(find_val("safezone_min_y"), Some("0.93"));
+        assert_eq!(find_val("loading_art"), Some("fill"));
+    }
 }

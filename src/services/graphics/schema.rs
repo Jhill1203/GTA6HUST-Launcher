@@ -127,6 +127,19 @@ const DENSITY_SCALE: &[&str] = &[
 const SCALING_MODES: &[&str] = &[
     "1/1", "1/2", "2/3", "3/4", "4/5", "5/6", "7/8", "9/10", "11/12", "14/15", "29/30",
 ];
+const HUD_SCALES: &[&str] = &[
+    "0.80", "0.85", "0.90", "0.95", "1.00", "1.05", "1.10", "1.15", "1.20", "1.25", "1.30",
+    "1.40", "1.50", "1.75", "2.00",
+];
+const SAFEZONE_FLOORS: &[&str] = &[
+    "0.10", "0.20", "0.25", "0.30", "0.40", "0.45", "0.50", "0.55", "0.60", "0.65", "0.70",
+    "0.75", "0.80", "0.85", "0.90", "0.93",
+];
+const FOV_SCALES: &[&str] = &[
+    "0.50", "0.60", "0.70", "0.80", "0.85", "0.90", "0.95", "1.00", "1.05", "1.10", "1.15",
+    "1.20", "1.25", "1.30", "1.40", "1.50", "1.75", "2.00",
+];
+const LOADING_ART_MODES: &[&str] = &["fit", "fill"];
 const PANEL_SCALES: &[&str] = &["50%", "75%", "100%", "125%", "150%", "200%", "250%"];
 const HAPTICS_GAIN: &[&str] = &[
     "-12 dB", "-9 dB", "-6 dB", "-3 dB", "0 dB", "+3 dB", "+6 dB", "+9 dB", "+12 dB",
@@ -149,6 +162,143 @@ pub const NATIVE_16_9_RESOLUTIONS: &[&str] = &[
     "1664x936",
     "1280x720",
 ];
+pub const TALL_16_10_RESOLUTIONS: &[&str] = &[
+    "3840x2400",
+    "2560x1600",
+    "1920x1200",
+    "1680x1050",
+    "1280x800",
+];
+pub const ULTRAWIDE_21_9_RESOLUTIONS: &[&str] = &["5120x2160", "3840x1600", "3440x1440", "2560x1080"];
+pub const SUPER_ULTRAWIDE_32_9_RESOLUTIONS: &[&str] = &["5120x1440"];
+
+/// 1-click Display Safe Zone HUD centering presets `(id, label, min_x, min_y)`.
+pub const SAFEZONE_CENTERING_PRESETS: &[(&str, &str, &str, &str)] = &[
+    ("edge", "Edge-Anchored (0.93 stock)", "0.93", "0.93"),
+    ("uw21", "21:9 Centered (0.75)", "0.75", "0.93"),
+    ("uw32", "32:9 16:9-Centered (0.50)", "0.50", "0.93"),
+];
+
+pub const CUSTOM_RES_MIN_W: u32 = 640;
+pub const CUSTOM_RES_MAX_W: u32 = 8192;
+pub const CUSTOM_RES_MIN_H: u32 = 360;
+pub const CUSTOM_RES_MAX_H: u32 = 4320;
+pub const HOSTED_PIXEL_BUDGET_MAX: u64 = 14_400_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AspectCategory {
+    Standard16x9,
+    Tall16x10,
+    Ultrawide21x9,
+    SuperUltrawide32x9,
+    Custom,
+}
+
+impl AspectCategory {
+    pub const fn badge_label(self) -> &'static str {
+        match self {
+            AspectCategory::Standard16x9 => "16:9",
+            AspectCategory::Tall16x10 => "16:10",
+            AspectCategory::Ultrawide21x9 => "21:9 Ultrawide",
+            AspectCategory::SuperUltrawide32x9 => "32:9 Super-UW",
+            AspectCategory::Custom => "Custom Aspect",
+        }
+    }
+
+    pub const fn group_heading(self) -> &'static str {
+        match self {
+            AspectCategory::Standard16x9 => "16:9 Standard",
+            AspectCategory::Tall16x10 => "16:10 Tall",
+            AspectCategory::Ultrawide21x9 => "21:9 Ultrawide",
+            AspectCategory::SuperUltrawide32x9 => "32:9 Super-Ultrawide",
+            AspectCategory::Custom => "Custom Aspect",
+        }
+    }
+
+    pub const fn is_ultrawide(self) -> bool {
+        matches!(
+            self,
+            AspectCategory::Ultrawide21x9 | AspectCategory::SuperUltrawide32x9
+        )
+    }
+}
+
+/// Parses a `WxH` string (e.g. `3440x1440` or `3840X1200`) into `(width, height)`.
+pub fn parse_resolution_wxh(raw: &str) -> Option<(u32, u32)> {
+    let trimmed = raw.trim();
+    let (ws, hs) = trimmed.split_once('x').or_else(|| trimmed.split_once('X'))?;
+    let w = ws.trim().parse::<u32>().ok()?;
+    let h = hs.trim().parse::<u32>().ok()?;
+    (w > 0 && h > 0).then_some((w, h))
+}
+
+/// Classifies `(width, height)` into canonical display aspect ratio buckets.
+pub fn classify_aspect(w: u32, h: u32) -> AspectCategory {
+    if w == 0 || h == 0 {
+        return AspectCategory::Custom;
+    }
+    let ratio = f64::from(w) / f64::from(h);
+    if (ratio - (16.0 / 9.0)).abs() <= 0.04 {
+        AspectCategory::Standard16x9
+    } else if (ratio - 1.6).abs() <= 0.04 {
+        AspectCategory::Tall16x10
+    } else if (2.25..=2.55).contains(&ratio) {
+        AspectCategory::Ultrawide21x9
+    } else if ratio >= 3.1 {
+        AspectCategory::SuperUltrawide32x9
+    } else {
+        AspectCategory::Custom
+    }
+}
+
+/// True when `(w, h)` is a wider-than-16:9 display (`w/h > 1.80`, matching Hustler's `w*900 > h*1616` letterbox threshold).
+pub fn is_wider_than_16_9(w: u32, h: u32) -> bool {
+    h > 0 && u64::from(w) * 900 > u64::from(h) * 1616
+}
+
+/// Validates whether `(w, h)` is supported by Hustler's built-in hosted ultrawide pixel envelope
+/// (`640..=8192` x `360..=4320` and total render/UI pixel budget <= 14.4M px).
+pub fn is_supported_custom_resolution(w: u32, h: u32) -> bool {
+    if !(CUSTOM_RES_MIN_W..=CUSTOM_RES_MAX_W).contains(&w)
+        || !(CUSTOM_RES_MIN_H..=CUSTOM_RES_MAX_H).contains(&h)
+    {
+        return false;
+    }
+    let render_px = u64::from(w) * u64::from(h);
+    let wf = f64::from(w);
+    let hf = f64::from(h);
+    let k = (2160.0 / hf).max(3840.0 / wf).max(1.0).min(16384.0 / wf.max(hf));
+    let ui_px = (wf * k * hf * k) as u64;
+    let pool_px = if render_px > 3840 * 2160 || ui_px > 6450 * 2700 {
+        Some(render_px.max(ui_px))
+    } else {
+        None
+    };
+    pool_px.is_none_or(|px| px <= HOSTED_PIXEL_BUDGET_MAX)
+}
+
+/// Returns the matching preset ID (`"edge" | "uw21" | "uw32"`) or `"custom"` for `(min_x, min_y)`.
+pub fn detect_safezone_preset_id(min_x: &str, min_y: &str) -> &'static str {
+    let parse_or = |raw: &str| -> f64 {
+        let t = raw.trim();
+        if t.is_empty() || t.eq_ignore_ascii_case("default") {
+            0.93
+        } else {
+            t.parse::<f64>().unwrap_or(0.93)
+        }
+    };
+    let x = parse_or(min_x);
+    let y = parse_or(min_y);
+    for &(id, _, px, py) in SAFEZONE_CENTERING_PRESETS {
+        let ex = px.parse::<f64>().unwrap_or(0.93);
+        let ey = py.parse::<f64>().unwrap_or(0.93);
+        if (x - ex).abs() < 0.005 && (y - ey).abs() < 0.005 {
+            return id;
+        }
+    }
+    "custom"
+}
 
 /// Series S first-run `settings.ini` template matching `PLAY.cmd:157-161`.
 pub const SERIES_S_BOOTSTRAP_INI: &str =
@@ -174,9 +324,9 @@ struct UntestedSpec {
     warning: Option<&'static str>,
 }
 
-/// Complete authoritative schema for all 133 `settings.ini` options verified against
-/// `H:\GTA6HUST\source\crates\larp-game\src\settings.rs:429-1280`.
-/// Breakdown: 53 `Page::Picture` (46 Graphics/Overlay + 4 DualSense + 3 `idle()`) + 80 `Page::Untested`.
+/// Complete authoritative schema for all 138 `settings.ini` options verified against
+/// `H:\GTA6HUST\source\crates\larp-game\src\settings.rs`.
+/// Breakdown: 58 `Page::Picture` (51 Graphics/Ultrawide/HUD/Overlay + 4 DualSense + 3 `idle()`) + 80 `Page::Untested`.
 pub fn build_settings_schema() -> Vec<SettingMeta> {
     let mut list = vec![
         // ── Display & HDR (10 keys) ─────────────────────────────────────────
@@ -186,7 +336,7 @@ pub fn build_settings_schema() -> Vec<SettingMeta> {
             section: "picture",
             group: "display_hdr",
             label: "Resolution",
-            about: "Output picture size. Default matches your main screen (or 1920x1080 on fresh Series S). Unlisted 16:10, 21:9, and 32:9 modes are auto-patched by larp-ultrawide.",
+            about: "Output picture size. Default matches your main screen (or 1920x1080 on fresh Series S). Accepts 16:9, 16:10, 21:9, 32:9 presets or any custom WxH up to 8192x4320 (<= 14.4M px).",
             choices: to_strings(RESOLUTIONS),
             default_display: "main screen",
             when: ApplyWhen::Start,
@@ -702,6 +852,96 @@ pub fn build_settings_schema() -> Vec<SettingMeta> {
             when: ApplyWhen::Now,
             when_detail: None,
             env_var: Some("LARP_FIRST_PERSON_FOV"),
+            idle: false,
+            dualsense: false,
+            no_reader: false,
+            requires: &[],
+            warning: None,
+        },
+        SettingMeta {
+            key: "fov_scale",
+            page: SettingPage::Picture,
+            section: "picture",
+            group: "camera_postfx_world",
+            label: "World FOV scale",
+            about: "Global 3D / third-person camera FOV multiplier (0.50 to 2.00; 1.00 leaves camera unchanged).",
+            choices: to_strings(FOV_SCALES),
+            default_display: "1.00",
+            when: ApplyWhen::Start,
+            when_detail: Some("the title's camera FOV hook is patched once, before it runs"),
+            env_var: Some("LARP_FOV_SCALE"),
+            idle: false,
+            dualsense: false,
+            no_reader: false,
+            requires: &[],
+            warning: None,
+        },
+        SettingMeta {
+            key: "hud_scale",
+            page: SettingPage::Picture,
+            section: "picture",
+            group: "display_hdr",
+            label: "HUD & menu scale",
+            about: "In-game HUD, minimap, and menu scale (0.80 smaller to 2.00 larger; 1.00 keeps 4K proportions). Hustler auto-expands the UI back-buffer budget below 1.00.",
+            choices: to_strings(HUD_SCALES),
+            default_display: "1.00",
+            when: ApplyWhen::Start,
+            when_detail: Some("the title's interface layout is patched once, before it runs"),
+            env_var: Some("LARP_HUD_SCALE"),
+            idle: false,
+            dualsense: false,
+            no_reader: false,
+            requires: &[],
+            warning: None,
+        },
+        SettingMeta {
+            key: "safezone_min_x",
+            page: SettingPage::Picture,
+            section: "picture",
+            group: "display_hdr",
+            label: "HUD safe zone min X",
+            about: "Lowers the in-game Display -> Safe Zone horizontal floor from 0.93 (0.75 centers 21:9, 0.50 centers 16:9 HUD on 32:9).",
+            choices: to_strings(SAFEZONE_FLOORS),
+            default_display: "0.93",
+            when: ApplyWhen::Start,
+            when_detail: Some("the title's safe zone bounds are patched once, before it runs"),
+            env_var: Some("LARP_SAFEZONE_MIN_X"),
+            idle: false,
+            dualsense: false,
+            no_reader: false,
+            requires: &[],
+            warning: None,
+        },
+        SettingMeta {
+            key: "safezone_min_y",
+            page: SettingPage::Picture,
+            section: "picture",
+            group: "display_hdr",
+            label: "HUD safe zone min Y",
+            about: "Lowers the in-game Display -> Safe Zone vertical floor from 0.93 (0.10 to 0.93).",
+            choices: to_strings(SAFEZONE_FLOORS),
+            default_display: "0.93",
+            when: ApplyWhen::Start,
+            when_detail: Some("the title's safe zone bounds are patched once, before it runs"),
+            env_var: Some("LARP_SAFEZONE_MIN_Y"),
+            idle: false,
+            dualsense: false,
+            no_reader: false,
+            requires: &[],
+            warning: None,
+        },
+        SettingMeta {
+            key: "loading_art",
+            page: SettingPage::Picture,
+            section: "picture",
+            group: "display_hdr",
+            label: "Loading screen art",
+            about: "Non-16:9 loading screen artwork: fit shows full 16:9 art with sidebars (default); fill zooms to cover the whole display.",
+            choices: to_strings(LOADING_ART_MODES),
+            default_display: "fit",
+            when: ApplyWhen::Start,
+            when_detail: Some("loading screen scaling is patched once, before it runs"),
+            env_var: Some("LARP_LOADING_ART"),
             idle: false,
             dualsense: false,
             no_reader: false,
@@ -1295,6 +1535,38 @@ pub fn normalize_setting_value(meta: &SettingMeta, raw: &str) -> Option<String> 
     if meta.key == "resolution" && trimmed.eq_ignore_ascii_case("auto") {
         return Some("default".to_string());
     }
+    if meta.key == "resolution" {
+        if let Some((w, h)) = parse_resolution_wxh(trimmed) {
+            if is_supported_custom_resolution(w, h) {
+                return Some(format!("{w}x{h}"));
+            }
+            return None;
+        }
+    }
+    if meta.key == "hud_scale" {
+        if let Ok(v) = trimmed.parse::<f64>() {
+            if (0.80..=2.00).contains(&v) {
+                return Some(format!("{v:.2}"));
+            }
+            return None;
+        }
+    }
+    if meta.key == "fov_scale" {
+        if let Ok(v) = trimmed.parse::<f64>() {
+            if (0.50..=2.00).contains(&v) {
+                return Some(format!("{v:.2}"));
+            }
+            return None;
+        }
+    }
+    if meta.key == "safezone_min_x" || meta.key == "safezone_min_y" {
+        if let Ok(v) = trimmed.parse::<f64>() {
+            if (0.10..=0.93).contains(&v) {
+                return Some(format!("{v:.2}"));
+            }
+            return None;
+        }
+    }
     if meta.key == "shadow_soft_shadows" {
         match trimmed.to_ascii_lowercase().as_str() {
             "low" => return Some("0%".to_string()),
@@ -1333,9 +1605,9 @@ mod tests {
     use std::collections::HashSet;
 
     #[test]
-    fn schema_has_exact_133_unique_keys_matching_hustler_source() {
+    fn schema_has_exact_138_unique_keys_matching_hustler_source() {
         let schema = build_settings_schema();
-        assert_eq!(schema.len(), 133, "Must match exact 133 keys in larp-game/src/settings.rs");
+        assert_eq!(schema.len(), 138, "Must match exact 138 keys in larp-game/src/settings.rs");
 
         let mut seen = HashSet::new();
         for s in &schema {
@@ -1348,17 +1620,56 @@ mod tests {
         let dualsense_count = schema.iter().filter(|s| s.dualsense).count();
         let graphics_studio_count = schema.iter().filter(|s| !s.idle && !s.dualsense).count();
 
-        assert_eq!(picture_count, 53);
+        assert_eq!(picture_count, 58);
         assert_eq!(untested_count, 80);
         assert_eq!(idle_count, 3);
         assert_eq!(dualsense_count, 4);
-        assert_eq!(graphics_studio_count, 126);
+        assert_eq!(graphics_studio_count, 131);
 
         // Verify first_person_fov is 60..120 (61 choices)
         let fov = find_setting(&schema, "first_person_fov").unwrap();
         assert_eq!(fov.choices.first().map(String::as_str), Some("60"));
         assert_eq!(fov.choices.last().map(String::as_str), Some("120"));
         assert_eq!(fov.choices.len(), 61);
+
+        // Verify custom WxH resolution validation & normalization
+        let res = find_setting(&schema, "resolution").unwrap();
+        assert_eq!(normalize_setting_value(res, "3440X1440").as_deref(), Some("3440x1440"));
+        assert_eq!(normalize_setting_value(res, "3840x1200").as_deref(), Some("3840x1200"));
+        assert_eq!(normalize_setting_value(res, "7680x2160"), None);
+        assert_eq!(normalize_setting_value(res, "320x200"), None);
+
+        // Verify aspect classification (16:10 must NOT be mislabeled as ultrawide!)
+        assert_eq!(classify_aspect(2560, 1440), AspectCategory::Standard16x9);
+        assert_eq!(classify_aspect(2560, 1600), AspectCategory::Tall16x10);
+        assert!(!classify_aspect(2560, 1600).is_ultrawide());
+        assert_eq!(classify_aspect(3440, 1440), AspectCategory::Ultrawide21x9);
+        assert!(classify_aspect(3440, 1440).is_ultrawide());
+        assert_eq!(classify_aspect(5120, 1440), AspectCategory::SuperUltrawide32x9);
+
+        // Verify HUD scale, FOV scale, safezone floor & loading art normalization
+        let hs = find_setting(&schema, "hud_scale").unwrap();
+        assert_eq!(normalize_setting_value(hs, "0.85").as_deref(), Some("0.85"));
+        assert_eq!(normalize_setting_value(hs, "1.12").as_deref(), Some("1.12"));
+        assert_eq!(normalize_setting_value(hs, "0.70"), None);
+        assert_eq!(normalize_setting_value(hs, "2.50"), None);
+
+        let fs = find_setting(&schema, "fov_scale").unwrap();
+        assert_eq!(normalize_setting_value(fs, "1.15").as_deref(), Some("1.15"));
+        assert_eq!(normalize_setting_value(fs, "0.40"), None);
+
+        let szx = find_setting(&schema, "safezone_min_x").unwrap();
+        assert_eq!(normalize_setting_value(szx, "0.5").as_deref(), Some("0.50"));
+        assert_eq!(normalize_setting_value(szx, "0.75").as_deref(), Some("0.75"));
+        assert_eq!(normalize_setting_value(szx, "0.95"), None);
+        assert_eq!(detect_safezone_preset_id("0.50", "0.93"), "uw32");
+        assert_eq!(detect_safezone_preset_id("0.75", "default"), "uw21");
+        assert_eq!(detect_safezone_preset_id("default", "default"), "edge");
+        assert_eq!(detect_safezone_preset_id("0.62", "0.80"), "custom");
+
+        let la = find_setting(&schema, "loading_art").unwrap();
+        assert_eq!(normalize_setting_value(la, "fill").as_deref(), Some("fill"));
+        assert_eq!(normalize_setting_value(la, "fit").as_deref(), Some("fit"));
 
         // Verify legacy shadow_soft_shadows normalization
         let soft = find_setting(&schema, "shadow_soft_shadows").unwrap();
