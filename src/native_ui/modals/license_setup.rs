@@ -533,6 +533,7 @@ fn show_setup_wizard_modal(ctx: &egui::Context, state: &mut SharedAppState) {
     if close {
         steps.initialized = false;
         state.setup_wizard.open = false;
+        state.setup_wizard.release_transient_buffers();
     }
 
     ctx.data_mut(|d| d.insert_temp(step_state_id, steps));

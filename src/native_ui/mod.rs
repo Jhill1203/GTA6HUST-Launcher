@@ -65,6 +65,12 @@ pub struct LauncherApp {
     gamepad_nav: GamepadNavigator,
     force_closing: bool,
 
+    // One-shot soft working-set trim triggers (zero periodic polling -> 0.0% idle CPU)
+    warmup_ready_at: Option<Instant>,
+    warmup_trim_done: bool,
+    was_minimized: bool,
+    was_game_running_for_trim: bool,
+
     // All 9 native views
     home_view: HomeView,
     runners_view: RunnersView,
@@ -163,6 +169,10 @@ impl LauncherApp {
             key_capture: None,
             gamepad_nav: GamepadNavigator::default(),
             force_closing: false,
+            warmup_ready_at: None,
+            warmup_trim_done: false,
+            was_minimized: false,
+            was_game_running_for_trim: false,
             home_view: HomeView::default(),
             runners_view: RunnersView::default(),
             graphics_view: GraphicsView::default(),
@@ -354,6 +364,55 @@ impl LauncherApp {
                 }
             }
         }
+    }
+
+    fn trigger_view_leave(&mut self, route: Route) {
+        match route {
+            Route::Home => self.home_view.on_leave(&mut self.state),
+            Route::Runners => self.runners_view.on_leave(&mut self.state),
+            Route::Graphics => self.graphics_view.on_leave(&mut self.state),
+            Route::Controls => self.controls_view.on_leave(&mut self.state),
+            Route::Mods => self.mods_view.on_leave(&mut self.state),
+            Route::Diagnostics => self.diagnostics_view.on_leave(&mut self.state),
+        }
+    }
+
+    /// Triggers safe, one-shot OS working-set soft trimming on discrete lifecycle edges
+    /// (once 2s after startup warmup settles, once on minimize, once on game launch).
+    /// Zero background threads and zero ongoing repaints once warmup settles (0.0% idle CPU).
+    fn check_soft_working_set_trim(&mut self, ctx: &egui::Context) {
+        if self.screenshot_job.is_some() {
+            return;
+        }
+
+        // 1. One-shot post-warmup trim (2s after cover art + bootstrap hydrate)
+        if !self.warmup_trim_done && self.state.cover_art_loaded && self.state.bootstrap.is_some() {
+            match self.warmup_ready_at {
+                None => {
+                    self.warmup_ready_at = Some(Instant::now());
+                    ctx.request_repaint_after(Duration::from_secs(2));
+                }
+                Some(t0) if t0.elapsed() >= Duration::from_secs(2) => {
+                    self.warmup_trim_done = true;
+                    window::trim_working_set_soft();
+                }
+                Some(_) => {}
+            }
+        }
+
+        // 2. Edge-triggered trim when window minimizes
+        let minimized = ctx.input(|i| i.viewport().minimized == Some(true));
+        if minimized && !self.was_minimized {
+            window::trim_working_set_soft();
+        }
+        self.was_minimized = minimized;
+
+        // 3. Edge-triggered trim when GTA VI starts running (frees physical RAM for the game)
+        let running = self.state.is_game_running();
+        if running && !self.was_game_running_for_trim {
+            window::trim_working_set_soft();
+        }
+        self.was_game_running_for_trim = running;
     }
 
     fn drain_cover_art(&mut self, ctx: &egui::Context) {
@@ -1823,7 +1882,6 @@ impl LauncherApp {
                 });
                 ui.add_space(4.0);
 
-                let filter_low = self.state.console_drawer.filter.trim().to_ascii_lowercase();
                 let mut scroll = ScrollArea::vertical()
                     .id_salt("console_drawer_scroll")
                     .auto_shrink([false, false]);
@@ -1840,27 +1898,11 @@ impl LauncherApp {
                         );
                     });
                 } else {
-                    let matched: Vec<usize> = self
-                        .state
-                        .console_drawer
-                        .lines
-                        .iter()
-                        .enumerate()
-                        .filter_map(|(idx, l)| {
-                            if filter_low.is_empty()
-                                || l.to_ascii_lowercase().contains(&filter_low)
-                            {
-                                Some(idx)
-                            } else {
-                                None
-                            }
-                        })
-                        .collect();
+                    let (matched, lines) = self.state.console_drawer.filtered_indices_and_lines();
                     let total = matched.len();
                     scroll.show_rows(ui, 16.0, total, |ui, row_range| {
                         for row_idx in row_range {
-                            if let Some(line) = self.state.console_drawer.lines.get(matched[row_idx])
-                            {
+                            if let Some(line) = lines.get(matched[row_idx]) {
                                 ui.label(ansi::ansi_line_to_layout_job(
                                     line,
                                     11.5,
@@ -1913,7 +1955,7 @@ impl LauncherApp {
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::TOP),
                                     |ui| {
-                                        if widgets::ghost_button(ui, "✕").clicked() {
+                                        if widgets::ghost_button(ui, "×").clicked() {
                                             dismiss_id = Some(toast.id);
                                         }
                                     },
@@ -2099,7 +2141,10 @@ impl eframe::App for LauncherApp {
         self.render_toasts(&ctx);
         accessibility::paint_global_focus_ring(&ctx);
 
-        // 5. Automated Native Screenshot QA Hook
+        // 5. One-shot post-warmup / minimize / game-launch working-set relief
+        self.check_soft_working_set_trim(&ctx);
+
+        // 6. Automated Native Screenshot QA Hook
         self.handle_screenshot_qa(&ctx);
     }
 

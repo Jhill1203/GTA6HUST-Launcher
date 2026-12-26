@@ -11,14 +11,16 @@ path = "src/main.rs"
 
 [dependencies]
 # 100% Pure Native Rust GPU GUI (ZERO WebView2 / Chromium / Electron)
+# Keep `accesskit` enabled for full accessibility support.
+# On Windows we load authentic Segoe UI / Cascadia Mono (+ Arial/Tahoma/Consolas fallbacks)
+# directly, avoiding ~675 KiB of redundant embedded Ubuntu/Hack fonts in `.rdata`.
 eframe = { version = "0.38", default-features = false, features = [
     "glow",
-    "default_fonts",
     "accesskit",
     "clipboard",
     "links",
 ] }
-egui = "0.38"
+egui = { version = "0.38", default-features = false }
 image = { version = "0.25", default-features = false, features = ["png"] }
 raw-window-handle = "0.6"
 rfd = "0.18"
@@ -56,6 +58,7 @@ windows = { version = "0.62", features = [
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_IO",
     "Win32_System_JobObjects",
+    "Win32_System_Memory",
     "Win32_System_Pipes",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
@@ -84,6 +87,10 @@ eframe = { version = "0.38", default-features = false, features = [
 ] }
 libc = "0.2"
 
+# Non-Windows targets retain egui's built-in fallback fonts automatically.
+[target.'cfg(not(windows))'.dependencies]
+eframe = { version = "0.38", default-features = false, features = ["default_fonts"] }
+
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
 
@@ -91,7 +98,8 @@ winresource = "0.1"
 tempfile = "3"
 
 [profile.release]
-lto = "thin"
+lto = "fat"
 codegen-units = 1
 strip = "symbols"
-opt-level = 2
+opt-level = "s"
+panic = "abort"

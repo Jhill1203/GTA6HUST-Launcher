@@ -734,6 +734,7 @@ pub fn show(ctx: &egui::Context, state: &mut SharedAppState) {
     }
     if close {
         state.shader_rebuild.open = false;
+        state.shader_rebuild.release_transient_buffers();
     }
 }
 

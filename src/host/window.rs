@@ -15,6 +15,12 @@ use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
 };
 #[cfg(windows)]
+use windows::Win32::System::Memory::{
+    SETPROCESSWORKINGSETSIZEEX_FLAGS, SetProcessWorkingSetSizeEx,
+};
+#[cfg(windows)]
+use windows::Win32::System::Threading::GetCurrentProcess;
+#[cfg(windows)]
 use windows::Win32::UI::HiDpi::GetDpiForSystem;
 #[cfg(windows)]
 use windows_core::BOOL;
@@ -23,6 +29,15 @@ pub const MIN_LOGICAL_WIDTH: f32 = 1280.0;
 pub const MIN_LOGICAL_HEIGHT: f32 = 800.0;
 pub const DEFAULT_LOGICAL_WIDTH: f32 = 1360.0;
 pub const DEFAULT_LOGICAL_HEIGHT: f32 = 860.0;
+
+/// Max decoded width for hero cover art (`xbs_splash.png`).
+/// Keeps hero crisp across 1280x800..2560x1440 while slashing RGBA upload & GL driver WC staging.
+pub const SPLASH_MAX_WIDTH: u32 = 1280;
+/// Max decoded side for left-rail cover thumbnail (`xbs_logo_480.png`, rendered at 46x46 logical px;
+/// 96px stays razor-sharp up to 200% HiDPI at ~36 KiB instead of 921 KiB).
+pub const LOGO_MAX_DIM: u32 = 96;
+/// Standard Win32 taskbar/window icon dimension.
+pub const WINDOW_ICON_DIM: u32 = 64;
 
 #[cfg(windows)]
 const DWMWA_USE_IMMERSIVE_DARK_MODE: DWMWINDOWATTRIBUTE = DWMWINDOWATTRIBUTE(20);
@@ -220,28 +235,47 @@ pub fn extract_window_icon_from_ico(ico_bytes: &[u8]) -> Option<egui::IconData> 
     })
 }
 
-/// Register native OS typography (Windows: `Segoe UI` + `Cascadia Mono`/`Consolas`;
-/// Linux: `Inter`/`Noto Sans`/`Ubuntu`/`DejaVu Sans` + `JetBrains Mono`/`DejaVu Sans Mono`)
-/// with `egui`'s default fallback preserved for glyphs.
+/// Softly ask Windows to trim cold resident pages (e.g. one-shot startup shader compiler &
+/// image-decode pages) back to the OS standby list without setting any hard memory quota cap.
+/// Called strictly on discrete lifecycle transitions (post-warmup, minimize, game launch) — never polled.
+#[cfg(windows)]
+pub fn trim_working_set_soft() {
+    unsafe {
+        let _ = SetProcessWorkingSetSizeEx(
+            GetCurrentProcess(),
+            usize::MAX,
+            usize::MAX,
+            SETPROCESSWORKINGSETSIZEEX_FLAGS(0),
+        );
+    }
+}
+
+#[cfg(not(windows))]
+pub fn trim_working_set_soft() {}
+
+/// Register authentic Windows 11 typography (`Segoe UI`, `Segoe UI Semibold`,
+/// `Cascadia Mono` / `Consolas`) without duplicating egui's embedded Ubuntu/Hack fonts.
 #[cfg(windows)]
 pub fn register_windows_fonts(ctx: &egui::Context) {
-    let mut fonts = egui::FontDefinitions::default();
+    let mut fonts = egui::FontDefinitions::empty();
 
     let fonts_dir = std::env::var_os("SystemRoot")
         .map(|s| std::path::PathBuf::from(s).join("Fonts"))
         .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows\Fonts"));
 
-    let load_font = |names: &[&str]| -> Option<Vec<u8>> {
-        for name in names {
+    let load_font = |names: &[&'static str]| -> Option<(&'static str, Vec<u8>)> {
+        for &name in names {
             let p = fonts_dir.join(name);
             if let Ok(bytes) = std::fs::read(&p) {
-                return Some(bytes);
+                return Some((name, bytes));
             }
         }
         None
     };
 
-    if let Some(regular) = load_font(&["segoeui.ttf", "SegUIVar.ttf"]) {
+    let regular_loaded = load_font(&["segoeui.ttf", "SegUIVar.ttf", "arial.ttf", "tahoma.ttf"]);
+    let regular_name = regular_loaded.as_ref().map(|(n, _)| *n);
+    if let Some((_, regular)) = regular_loaded {
         fonts.font_data.insert(
             "win_segoe_ui".to_owned(),
             Arc::new(egui::FontData::from_owned(regular)),
@@ -250,10 +284,13 @@ pub fn register_windows_fonts(ctx: &egui::Context) {
             .families
             .entry(egui::FontFamily::Proportional)
             .or_default()
-            .insert(0, "win_segoe_ui".to_owned());
+            .push("win_segoe_ui".to_owned());
     }
 
-    if let Some(semibold) = load_font(&["seguisb.ttf", "segoeuib.ttf", "segoeui.ttf"]) {
+    // Avoid duplicating regular font bytes if semibold falls back to the exact same file.
+    let semibold_loaded = load_font(&["seguisb.ttf", "segoeuib.ttf", "arialbd.ttf"])
+        .filter(|(n, _)| Some(*n) != regular_name);
+    if let Some((_, semibold)) = semibold_loaded {
         fonts.font_data.insert(
             "win_segoe_semibold".to_owned(),
             Arc::new(egui::FontData::from_owned(semibold)),
@@ -280,7 +317,7 @@ pub fn register_windows_fonts(ctx: &egui::Context) {
             .insert(egui::FontFamily::Name("semibold".into()), fallback);
     }
 
-    if let Some(mono) = load_font(&["CascadiaMono.ttf", "consola.ttf"]) {
+    if let Some((_, mono)) = load_font(&["CascadiaMono.ttf", "consola.ttf", "cour.ttf"]) {
         fonts.font_data.insert(
             "win_mono".to_owned(),
             Arc::new(egui::FontData::from_owned(mono)),
@@ -289,7 +326,23 @@ pub fn register_windows_fonts(ctx: &egui::Context) {
             .families
             .entry(egui::FontFamily::Monospace)
             .or_default()
-            .insert(0, "win_mono".to_owned());
+            .push("win_mono".to_owned());
+
+        // Use already-loaded monospace font as zero-extra-RAM fallback for box-drawing (`─`) &
+        // check/diamond glyphs (`✓`, `◆`) absent from Segoe UI.
+        for fam in [
+            egui::FontFamily::Proportional,
+            egui::FontFamily::Name("semibold".into()),
+        ] {
+            let chain = fonts.families.entry(fam).or_default();
+            if !chain.iter().any(|n| n == "win_mono") {
+                chain.push("win_mono".to_owned());
+            }
+        }
+        if fonts.font_data.contains_key("win_segoe_ui") {
+            let mono_chain = fonts.families.entry(egui::FontFamily::Monospace).or_default();
+            mono_chain.push("win_segoe_ui".to_owned());
+        }
     }
 
     ctx.set_fonts(fonts);
@@ -403,6 +456,8 @@ pub fn register_windows_fonts(ctx: &egui::Context) {
 
 /// Asynchronously read & decode official GTA VI cover artwork (`xbs_splash.png`,
 /// `xbs_logo_480.png`) strictly read-only from `<game-dir>` without blocking UI startup.
+/// Downscales with `Lanczos3` to exact max display dimensions and drops encoded/raw buffers
+/// immediately so we avoid bloated CPU decode scratch and multi-dozen-MB GL WC staging slabs.
 pub fn spawn_cover_art_loader(
     paths: Arc<LauncherPaths>,
     tx: Sender<CoverArtLoaded>,
@@ -413,12 +468,9 @@ pub fn spawn_cover_art_loader(
         .spawn(move || {
             let splash = paths
                 .game_art_file("splash.png")
-                .and_then(|p| decode_png_to_color_image(&p, 1920));
+                .and_then(|p| decode_png_to_color_image(&p, SPLASH_MAX_WIDTH));
             let (logo, window_icon) = match paths.game_art_file("logo.png") {
-                Some(p) => (
-                    decode_png_to_color_image(&p, 512),
-                    decode_png_to_window_icon(&p, 64),
-                ),
+                Some(p) => decode_logo_and_icon_single_pass(&p, LOGO_MAX_DIM, WINDOW_ICON_DIM),
                 None => (None, None),
             };
             let _ = tx.send(CoverArtLoaded {
@@ -431,36 +483,97 @@ pub fn spawn_cover_art_loader(
         .ok();
 }
 
-fn decode_png_to_window_icon(path: &Path, dim: u32) -> Option<egui::IconData> {
-    let bytes = std::fs::read(path).ok()?;
-    let img = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).ok()?;
-    let resized = img.resize_exact(dim, dim, image::imageops::FilterType::Triangle);
-    let rgba = resized.to_rgba8();
-    let (width, height) = rgba.dimensions();
-    Some(egui::IconData {
-        rgba: rgba.into_raw(),
+/// Decodes `xbs_logo_480.png` ONCE from disk, generating both the compact left-rail
+/// `ColorImage` (`<= 96x96`) and the `64x64` taskbar `egui::IconData` while dropping
+/// the PNG bytes and full-res decoded image immediately.
+fn decode_logo_and_icon_single_pass(
+    path: &Path,
+    logo_max_dim: u32,
+    icon_dim: u32,
+) -> (Option<egui::ColorImage>, Option<egui::IconData>) {
+    let Ok(bytes) = std::fs::read(path) else {
+        return (None, None);
+    };
+    decode_logo_and_icon_from_png_bytes(bytes, logo_max_dim, icon_dim)
+}
+
+fn decode_logo_and_icon_from_png_bytes(
+    bytes: Vec<u8>,
+    logo_max_dim: u32,
+    icon_dim: u32,
+) -> (Option<egui::ColorImage>, Option<egui::IconData>) {
+    let Ok(img) = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png) else {
+        return (None, None);
+    };
+    drop(bytes);
+
+    let logo_img = if img.width() > logo_max_dim || img.height() > logo_max_dim {
+        img.resize(logo_max_dim, logo_max_dim, image::imageops::FilterType::Lanczos3)
+    } else {
+        img.clone()
+    };
+    let icon_img = img.resize_exact(icon_dim, icon_dim, image::imageops::FilterType::Lanczos3);
+    drop(img);
+
+    let logo_rgba = logo_img.to_rgba8();
+    drop(logo_img);
+    let logo_size = [logo_rgba.width() as usize, logo_rgba.height() as usize];
+    let logo_color = egui::ColorImage::from_rgba_unmultiplied(logo_size, logo_rgba.as_raw());
+    drop(logo_rgba);
+
+    let icon_rgba = icon_img.to_rgba8();
+    drop(icon_img);
+    let (width, height) = icon_rgba.dimensions();
+    let window_icon = egui::IconData {
+        rgba: icon_rgba.into_raw(),
         width,
         height,
-    })
+    };
+
+    (Some(logo_color), Some(window_icon))
 }
 
 fn decode_png_to_color_image(path: &Path, max_width: u32) -> Option<egui::ColorImage> {
     let bytes = std::fs::read(path).ok()?;
-    let mut img = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).ok()?;
-    if img.width() > max_width {
+    decode_png_bytes_to_color_image(bytes, max_width)
+}
+
+fn decode_png_bytes_to_color_image(bytes: Vec<u8>, max_width: u32) -> Option<egui::ColorImage> {
+    let img = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).ok()?;
+    drop(bytes);
+
+    let scaled = if img.width() > max_width {
         let new_h = ((img.height() as f64) * (max_width as f64 / img.width() as f64))
             .round()
             .max(1.0) as u32;
-        img = img.resize(max_width, new_h, image::imageops::FilterType::Triangle);
-    }
-    let rgba = img.to_rgba8();
+        let resized = img.resize(max_width, new_h, image::imageops::FilterType::Lanczos3);
+        drop(img);
+        resized
+    } else {
+        img
+    };
+
+    let rgba = scaled.to_rgba8();
+    drop(scaled);
     let size = [rgba.width() as usize, rgba.height() as usize];
-    Some(egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw()))
+    let color = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
+    drop(rgba);
+    Some(color)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use image::ImageEncoder;
+
+    fn encode_test_png(w: u32, h: u32) -> Vec<u8> {
+        let mut buf = Vec::new();
+        let pixels = vec![128u8; (w * h * 3) as usize];
+        let enc = image::codecs::png::PngEncoder::new(&mut buf);
+        enc.write_image(&pixels, w, h, image::ExtendedColorType::Rgb8)
+            .expect("encode test png");
+        buf
+    }
 
     #[test]
     fn embedded_ico_decodes_cleanly() {
@@ -468,5 +581,28 @@ mod tests {
         let icon = extract_window_icon_from_ico(bytes).expect("icon.ico must decode");
         assert!(icon.width >= 32 && icon.height >= 32);
         assert_eq!(icon.rgba.len(), (icon.width * icon.height * 4) as usize);
+    }
+
+    #[test]
+    fn splash_downscales_to_budget_preserving_aspect() {
+        let png = encode_test_png(1920, 1080);
+        let img = decode_png_bytes_to_color_image(png, SPLASH_MAX_WIDTH)
+            .expect("splash must decode");
+        assert_eq!(img.width(), 1280);
+        assert_eq!(img.height(), 720);
+        assert_eq!(img.pixels().len(), 1280 * 720);
+    }
+
+    #[test]
+    fn logo_single_pass_downscales_rail_and_icon() {
+        let png = encode_test_png(480, 480);
+        let (logo, icon) = decode_logo_and_icon_from_png_bytes(png, LOGO_MAX_DIM, WINDOW_ICON_DIM);
+        let logo = logo.expect("logo must decode");
+        let icon = icon.expect("icon must decode");
+        assert_eq!(logo.width(), LOGO_MAX_DIM as usize);
+        assert_eq!(logo.height(), LOGO_MAX_DIM as usize);
+        assert_eq!(icon.width, WINDOW_ICON_DIM);
+        assert_eq!(icon.height, WINDOW_ICON_DIM);
+        assert_eq!(icon.rgba.len(), (WINDOW_ICON_DIM * WINDOW_ICON_DIM * 4) as usize);
     }
 }

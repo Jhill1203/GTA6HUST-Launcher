@@ -122,6 +122,10 @@ pub struct ConsoleLogState {
     pub follow_tail: bool,
     pub filter: String,
     pub lines: VecDeque<String>,
+    generation: u64,
+    cached_filter_low: String,
+    cached_gen: u64,
+    cached_indices: Vec<usize>,
 }
 
 impl Default for ConsoleLogState {
@@ -131,23 +135,54 @@ impl Default for ConsoleLogState {
             height: 210.0,
             follow_tail: true,
             filter: String::new(),
-            lines: VecDeque::with_capacity(512),
+            lines: VecDeque::new(),
+            generation: 0,
+            cached_filter_low: String::new(),
+            cached_gen: u64::MAX,
+            cached_indices: Vec::new(),
         }
     }
 }
 
 impl ConsoleLogState {
     pub fn push_lines<I: IntoIterator<Item = String>>(&mut self, incoming: I) {
+        let mut pushed = false;
         for line in incoming {
             if self.lines.len() >= MAX_CONSOLE_LOG_LINES {
                 self.lines.pop_front();
             }
             self.lines.push_back(line);
+            pushed = true;
+        }
+        if pushed {
+            self.generation = self.generation.wrapping_add(1);
         }
     }
 
     pub fn clear(&mut self) {
         self.lines.clear();
+        self.lines.shrink_to_fit();
+        self.cached_indices.clear();
+        self.cached_indices.shrink_to_fit();
+        self.generation = self.generation.wrapping_add(1);
+        self.cached_gen = u64::MAX;
+    }
+
+    /// Returns cached matching line indices and a shared borrow of `lines` so
+    /// `render_console_drawer` avoids re-allocating or lowercasing up to 4,000 log lines per repaint.
+    pub fn filtered_indices_and_lines(&mut self) -> (&[usize], &VecDeque<String>) {
+        let filter_low = self.filter.trim().to_ascii_lowercase();
+        if self.cached_gen != self.generation || self.cached_filter_low != filter_low {
+            self.cached_indices.clear();
+            for (idx, line) in self.lines.iter().enumerate() {
+                if filter_low.is_empty() || line.to_ascii_lowercase().contains(&filter_low) {
+                    self.cached_indices.push(idx);
+                }
+            }
+            self.cached_filter_low = filter_low;
+            self.cached_gen = self.generation;
+        }
+        (&self.cached_indices, &self.lines)
     }
 }
 
@@ -231,8 +266,17 @@ impl Default for SetupWizardState {
             running: false,
             step_label: "Ready to verify and build port files".to_string(),
             progress_pct: 0.0,
-            log_lines: VecDeque::with_capacity(256),
+            log_lines: VecDeque::new(),
             last_error: None,
+        }
+    }
+}
+
+impl SetupWizardState {
+    pub fn release_transient_buffers(&mut self) {
+        if !self.running {
+            self.log_lines.clear();
+            self.log_lines.shrink_to_fit();
         }
     }
 }
@@ -298,7 +342,17 @@ impl Default for ShaderRebuildState {
             elapsed_secs: 0.0,
             last_error: None,
             last_success: None,
-            log_lines: VecDeque::with_capacity(256),
+            log_lines: VecDeque::new(),
+        }
+    }
+}
+
+impl ShaderRebuildState {
+    pub fn release_transient_buffers(&mut self) {
+        if !self.running && !self.clearing_pso {
+            self.log_lines.clear();
+            self.log_lines.shrink_to_fit();
+            self.status = None;
         }
     }
 }
