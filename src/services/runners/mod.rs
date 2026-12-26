@@ -1,4 +1,5 @@
 pub mod discovery;
+pub mod download;
 pub mod store;
 
 use crate::core::paths::{ConsoleTier, canonical_or_normalized, normalize_path};
@@ -134,7 +135,7 @@ fn get_or_scan_discovery(
     output
 }
 
-fn invalidate_cache_for_root(ctx: &AppContext) {
+pub(crate) fn invalidate_cache_for_root(ctx: &AppContext) {
     let prefix = format!(
         "{}|",
         canonical_or_normalized(ctx.paths.root())
@@ -202,7 +203,7 @@ pub fn resolve_active_runner_for_tier(
     Ok(build_resolved_spec(ctx, &record, tier))
 }
 
-fn build_resolved_spec(
+pub(crate) fn build_resolved_spec(
     ctx: &AppContext,
     record: &RunnerRecord,
     tier: ConsoleTier,
@@ -450,6 +451,11 @@ pub fn handle(op: &str, params: Value, ctx: &AppContext) -> ApiResult<Value> {
         "remove_custom" => handle_remove_custom(params, ctx),
         "inspect" => handle_inspect(params, ctx),
         "get_active_spec" => handle_get_active_spec(params, ctx),
+        "list_catalog" => download::handle_list_catalog(ctx),
+        "fetch_releases" => download::handle_fetch_releases(params, ctx),
+        "download_runner" => download::handle_download_runner(params, ctx),
+        "cancel_download" => download::handle_cancel_download(params),
+        "set_download_threads" => download::handle_set_download_threads(params, ctx),
         other => Err(ApiError::not_found(format!(
             "Unknown runners command: runners:{other}"
         ))),
@@ -997,7 +1003,7 @@ fn handle_get_active_spec(params: Value, ctx: &AppContext) -> ApiResult<Value> {
     }))
 }
 
-fn current_active_record(ctx: &AppContext, store: &RunnersStore) -> RunnerRecord {
+pub(crate) fn current_active_record(ctx: &AppContext, store: &RunnersStore) -> RunnerRecord {
     let opts = DiscoveryOptions::default_for_paths(&ctx.paths);
     let disc = get_or_scan_discovery(ctx, store, false, opts);
     let (active_id, runners) = assemble_runner_list(ctx, store, &disc, false);
@@ -1007,7 +1013,7 @@ fn current_active_record(ctx: &AppContext, store: &RunnersStore) -> RunnerRecord
         .unwrap_or(disc.builtin)
 }
 
-fn emit_runners_changed(
+pub(crate) fn emit_runners_changed(
     ctx: &AppContext,
     active_id: &str,
     active_runner: &RunnerRecord,

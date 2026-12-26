@@ -1,3 +1,4 @@
+use crate::core::downloader::{DownloadKind, DownloadProgressEvent, ReleaseAsset, SystemNetProfile};
 use crate::core::paths::ConsoleTier;
 use crate::native_ui::bridge::RpcResponseMsg;
 use crate::native_ui::state::{LaunchMode, Route, SharedAppState};
@@ -7,13 +8,15 @@ use crate::native_ui::widgets::{self, BadgeTone};
 use crate::services::runners::discovery::{
     RunnerCapabilities, RunnerRecord, RunnerStatus, SuggestedCustomRunner,
 };
+use crate::services::runners::download::{RunnerCatalogEntry, RunnerReleaseLookupResult};
 use crate::services::runners::{DataDirMode, EnvPolicy, ResolvedRunnerSpec, RunnerKind, RunnerSource};
 use egui::{
-    Align, Align2, Area, Color32, CornerRadius, Frame, Id, Layout, Margin, Order, Pos2, Rect,
-    RichText, ScrollArea, Sense, Stroke, TextEdit, Ui, Vec2, Window,
+    Align, Align2, Area, Color32, ComboBox, CornerRadius, Frame, Id, Layout, Margin, Order, Pos2,
+    Rect, RichText, ScrollArea, Sense, Stroke, TextEdit, Ui, Vec2, Window,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RunnerFilter {
@@ -160,6 +163,70 @@ struct RemoveConfirmState {
     is_active: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum DownloadModalTab {
+    #[default]
+    Catalog,
+    Custom,
+}
+
+#[derive(Debug, Clone)]
+struct RunnerDownloadModalState {
+    open: bool,
+    tab: DownloadModalTab,
+    loading_catalog: bool,
+    fetching_releases: bool,
+    fetching_target: Option<String>,
+    catalog: Vec<RunnerCatalogEntry>,
+    releases: BTreeMap<String, RunnerReleaseLookupResult>,
+    selected_asset_idx: BTreeMap<String, usize>,
+    system_profile: SystemNetProfile,
+    threads_override: Option<u32>,
+    default_install_root: String,
+    custom_install_dir: String,
+    set_active_after_install: bool,
+    // Custom repo / direct archive tab
+    custom_source_input: String,
+    custom_display_name: String,
+    custom_expected_sha256: String,
+    custom_include_prereleases: bool,
+    custom_release: Option<RunnerReleaseLookupResult>,
+    custom_selected_asset: usize,
+    // Live active download progress (75ms push events)
+    active_download_id: Option<String>,
+    active_progress: Option<DownloadProgressEvent>,
+    last_error: Option<String>,
+}
+
+impl Default for RunnerDownloadModalState {
+    fn default() -> Self {
+        Self {
+            open: false,
+            tab: DownloadModalTab::Catalog,
+            loading_catalog: false,
+            fetching_releases: false,
+            fetching_target: None,
+            catalog: Vec::new(),
+            releases: BTreeMap::new(),
+            selected_asset_idx: BTreeMap::new(),
+            system_profile: SystemNetProfile::detect(),
+            threads_override: None,
+            default_install_root: ".launcher\\runners".to_string(),
+            custom_install_dir: String::new(),
+            set_active_after_install: false,
+            custom_source_input: String::new(),
+            custom_display_name: String::new(),
+            custom_expected_sha256: String::new(),
+            custom_include_prereleases: false,
+            custom_release: None,
+            custom_selected_asset: 0,
+            active_download_id: None,
+            active_progress: None,
+            last_error: None,
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct RunnersView {
     loaded: bool,
@@ -179,6 +246,7 @@ pub struct RunnersView {
     editor: Option<RunnerEditorState>,
     inspect: Option<InspectModalState>,
     remove_confirm: Option<RemoveConfirmState>,
+    download_modal: RunnerDownloadModalState,
     screenshot_modal_applied: bool,
 }
 
@@ -251,6 +319,79 @@ impl RunnersView {
         );
     }
 
+    fn open_download_modal(&mut self, state: &SharedAppState) {
+        self.download_modal.open = true;
+        self.download_modal.loading_catalog = true;
+        self.download_modal.last_error = None;
+        state
+            .rpc
+            .call("runners:list_catalog", "runners:list_catalog", json!({}));
+    }
+
+    fn seed_download_screenshot_preview(&mut self) {
+        self.download_modal.releases.insert(
+            "larp-more-better".to_string(),
+            RunnerReleaseLookupResult {
+                catalog_id: "larp-more-better".to_string(),
+                name: "larp-more-better".to_string(),
+                ok: true,
+                version: Some("v0.9.1".to_string()),
+                release_url: Some(
+                    "https://github.com/larp-more-better/larp-more-better/releases/tag/v0.9.1"
+                        .to_string(),
+                ),
+                release_name: Some("larp-more-better v0.9.1".to_string()),
+                published_at: Some("2026-12-25T18:00:00Z".to_string()),
+                summary: Some(
+                    "Improved Direct3D 12 barrier batching and shader pipeline stability."
+                        .to_string(),
+                ),
+                assets: vec![ReleaseAsset {
+                    name: "LarpMoreBetter-0.9.1.zip".to_string(),
+                    download_url: "https://github.com/larp-more-better/larp-more-better/releases/download/v0.9.1/LarpMoreBetter-0.9.1.zip".to_string(),
+                    size_bytes: 44_879_872,
+                    sha256: Some(
+                        "8f4c1a90e2b7d411c9a05ef1227b6a883f1d09c441e822a7b2c3d4e5f6a7b8c9"
+                            .to_string(),
+                    ),
+                    is_checksum_file: false,
+                    is_archive: true,
+                }],
+                recommended_asset: None,
+                error: None,
+            },
+        );
+        self.download_modal.releases.insert(
+            "vodka".to_string(),
+            RunnerReleaseLookupResult {
+                catalog_id: "vodka".to_string(),
+                name: "VODKA (skuza — gtahub.st mirror)".to_string(),
+                ok: true,
+                version: Some("v0.9.2".to_string()),
+                release_url: Some("https://vodka.build/".to_string()),
+                release_name: Some("VODKA v0.9.2".to_string()),
+                published_at: Some("2026-12-24T22:00:00Z".to_string()),
+                summary: Some(
+                    "Standalone Windows x64 portable build with SHA256SUMS.txt verification."
+                        .to_string(),
+                ),
+                assets: vec![ReleaseAsset {
+                    name: "vodka-win64.zip".to_string(),
+                    download_url: "https://git.gtahub.st/whwin/vodka/releases/download/v0.9.2/vodka-win64.zip".to_string(),
+                    size_bytes: 40_265_318,
+                    sha256: Some(
+                        "a1b2c3d4e5f60718293a4b5c6d7e8f90123456789abcdef0123456789abcdef0"
+                            .to_string(),
+                    ),
+                    is_checksum_file: false,
+                    is_archive: true,
+                }],
+                recommended_asset: None,
+                error: None,
+            },
+        );
+    }
+
     fn apply_list_payload(&mut self, val: &Value, state: &mut SharedAppState) {
         self.active_runner_id = val
             .get("active_runner_id")
@@ -300,15 +441,20 @@ impl RunnersView {
                             self.open_inspect(state, &first);
                         }
                     }
+                    "download_runner" => {
+                        self.open_download_modal(state);
+                    }
                     _ => {}
                 }
             }
         }
 
-        // Wait until inspect finishes if screenshot_state == "runner_inspect"
+        // Wait until inspect or catalog finishes for modal screenshot states
         let waiting_inspect = state.screenshot_state.as_deref() == Some("runner_inspect")
             && self.inspect.as_ref().is_some_and(|i| i.loading);
-        if state.active_route == Route::Runners && !waiting_inspect {
+        let waiting_download = state.screenshot_state.as_deref() == Some("download_runner")
+            && self.download_modal.loading_catalog;
+        if state.active_route == Route::Runners && !waiting_inspect && !waiting_download {
             state.view_ready_for_screenshot = true;
         }
     }
@@ -342,6 +488,71 @@ impl LauncherView for RunnersView {
             }
             if self.loaded {
                 self.trigger_list(state, true);
+            }
+        } else if event == "download_progress" {
+            if let Ok(ev) = serde_json::from_value::<DownloadProgressEvent>(payload.clone()) {
+                if ev.kind == DownloadKind::Runner {
+                    let is_ours = self
+                        .download_modal
+                        .active_download_id
+                        .as_deref()
+                        .is_none_or(|id| id == ev.download_id);
+                    if is_ours {
+                        if ev.done {
+                            self.download_modal.active_download_id = None;
+                            if ev.ok {
+                                let name = ev
+                                    .result
+                                    .as_ref()
+                                    .and_then(|r| r.get("runner"))
+                                    .and_then(|r| r.get("name"))
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or(&ev.label)
+                                    .to_string();
+                                let sha_note = if ev
+                                    .result
+                                    .as_ref()
+                                    .and_then(|r| r.get("verified_expected_sha256"))
+                                    .and_then(|v| v.as_bool())
+                                    == Some(true)
+                                {
+                                    " (SHA-256 verified)"
+                                } else {
+                                    ""
+                                };
+                                state.push_toast(
+                                    BadgeTone::Mint,
+                                    "Runner Downloaded & Registered",
+                                    format!(
+                                        "{name}{sha_note} registered in .launcher/runners.json."
+                                    ),
+                                );
+                                self.trigger_list(state, true);
+                                if self.download_modal.open {
+                                    state.rpc.call(
+                                        "runners:list_catalog",
+                                        "runners:list_catalog",
+                                        json!({}),
+                                    );
+                                }
+                            } else if ev.cancelled {
+                                state.push_toast(
+                                    BadgeTone::Gold,
+                                    "Download Cancelled",
+                                    format!("Cancelled {} and cleaned partial files.", ev.label),
+                                );
+                            } else if let Some(ref err) = ev.error {
+                                self.download_modal.last_error = Some(err.clone());
+                                state.push_toast(
+                                    BadgeTone::Crimson,
+                                    "Runner Download Failed",
+                                    err.clone(),
+                                );
+                            }
+                        }
+                        self.download_modal.active_progress = Some(ev);
+                    }
+                }
             }
         }
     }
@@ -602,6 +813,146 @@ impl LauncherView for RunnersView {
                     state.push_toast(BadgeTone::Crimson, "Open Folder Failed", &err.message);
                 }
             }
+            "runners:list_catalog" => {
+                self.download_modal.loading_catalog = false;
+                match &msg.result {
+                    Ok(val) => {
+                        if let Some(sp) = val.get("system_profile") {
+                            if let Ok(prof) = serde_json::from_value::<SystemNetProfile>(sp.clone())
+                            {
+                                self.download_modal.system_profile = prof;
+                            }
+                        }
+                        self.download_modal.threads_override = val
+                            .get("threads_override")
+                            .and_then(|v| v.as_u64())
+                            .map(|n| n as u32);
+                        if let Some(def) = val.get("default_install_root").and_then(|v| v.as_str())
+                        {
+                            self.download_modal.default_install_root = def.to_string();
+                        }
+                        if let Some(arr) = val.get("entries") {
+                            if let Ok(list) =
+                                serde_json::from_value::<Vec<RunnerCatalogEntry>>(arr.clone())
+                            {
+                                self.download_modal.catalog = list;
+                            }
+                        }
+                        self.download_modal.last_error = None;
+                        if state.screenshot_state.as_deref() == Some("download_runner") {
+                            self.seed_download_screenshot_preview();
+                            state.view_ready_for_screenshot = true;
+                        }
+                    }
+                    Err(err) => {
+                        self.download_modal.last_error = Some(err.message.clone());
+                        if state.screenshot_state.as_deref() == Some("download_runner") {
+                            state.view_ready_for_screenshot = true;
+                        }
+                    }
+                }
+            }
+            "runners:fetch_releases" | "runners:fetch_custom_release" => {
+                self.download_modal.fetching_releases = false;
+                self.download_modal.fetching_target = None;
+                match &msg.result {
+                    Ok(val) => {
+                        if let Some(sp) = val.get("system_profile") {
+                            if let Ok(prof) = serde_json::from_value::<SystemNetProfile>(sp.clone())
+                            {
+                                self.download_modal.system_profile = prof;
+                            }
+                        }
+                        if let Some(arr) = val.get("results") {
+                            if let Ok(list) = serde_json::from_value::<
+                                Vec<RunnerReleaseLookupResult>,
+                            >(arr.clone())
+                            {
+                                let ok_cnt = list.iter().filter(|r| r.ok).count();
+                                if msg.tag == "runners:fetch_custom_release" {
+                                    if let Some(first) = list.into_iter().next() {
+                                        if let Some(ref e) = first.error {
+                                            self.download_modal.last_error = Some(e.clone());
+                                        } else {
+                                            self.download_modal.last_error = None;
+                                        }
+                                        self.download_modal.custom_selected_asset = 0;
+                                        self.download_modal.custom_release = Some(first);
+                                    }
+                                } else {
+                                    let total = list.len();
+                                    for item in list {
+                                        self.download_modal
+                                            .selected_asset_idx
+                                            .entry(item.catalog_id.clone())
+                                            .or_insert(0);
+                                        self.download_modal
+                                            .releases
+                                            .insert(item.catalog_id.clone(), item);
+                                    }
+                                    let threads = val
+                                        .get("threads_used")
+                                        .and_then(|v| v.as_u64())
+                                        .unwrap_or(1);
+                                    state.push_toast(
+                                        if ok_cnt > 0 {
+                                            BadgeTone::Mint
+                                        } else {
+                                            BadgeTone::Gold
+                                        },
+                                        "Release Probe Complete",
+                                        format!(
+                                            "Fetched {ok_cnt}/{total} runner feeds using {threads} parallel thread(s)."
+                                        ),
+                                    );
+                                }
+                            }
+                        }
+                    }
+                    Err(err) => {
+                        self.download_modal.last_error = Some(err.message.clone());
+                        state.push_toast(BadgeTone::Crimson, "Release Fetch Failed", &err.message);
+                    }
+                }
+            }
+            "runners:download_runner" => match &msg.result {
+                Ok(val) => {
+                    if let Some(dl_id) = val.get("download_id").and_then(|v| v.as_str()) {
+                        self.download_modal.active_download_id = Some(dl_id.to_string());
+                        self.download_modal.last_error = None;
+                    }
+                }
+                Err(err) => {
+                    self.download_modal.active_download_id = None;
+                    self.download_modal.last_error = Some(err.message.clone());
+                    state.push_toast(BadgeTone::Crimson, "Download Rejected", &err.message);
+                }
+            },
+            "runners:cancel_download" => {
+                if let Err(err) = &msg.result {
+                    state.push_toast(BadgeTone::Gold, "Cancel Notice", &err.message);
+                }
+            }
+            "runners:set_download_threads" => {
+                if let Ok(val) = &msg.result {
+                    self.download_modal.threads_override = val
+                        .get("threads_override")
+                        .and_then(|v| v.as_u64())
+                        .map(|n| n as u32);
+                    if let Some(sp) = val.get("system_profile") {
+                        if let Ok(prof) = serde_json::from_value::<SystemNetProfile>(sp.clone()) {
+                            self.download_modal.system_profile = prof;
+                        }
+                    }
+                }
+            }
+            "runners:pick_download_dir" => {
+                if let Ok(val) = &msg.result {
+                    if let Some(picked) = val.get("path").and_then(|v| v.as_str()) {
+                        self.download_modal.custom_install_dir = picked.to_string();
+                    }
+                }
+            }
             _ => return false,
         }
         true
@@ -653,6 +1004,13 @@ impl LauncherView for RunnersView {
                         .clicked()
                         {
                             self.editor = Some(RunnerEditorState::new_add());
+                        }
+                        ui.add_space(4.0);
+                        if ui
+                            .add(accent_btn_widget("Download Runner", BadgeTone::Teal))
+                            .clicked()
+                        {
+                            self.open_download_modal(state);
                         }
                         ui.add_space(4.0);
                         let scan_lbl = if self.scanning {
@@ -743,11 +1101,12 @@ impl LauncherView for RunnersView {
                 ui.add_space(12.0);
             });
 
-        // 6. Native Modal Dialogs (Inspect SHA-256, Add/Edit/Override Custom, Remove Confirm)
+        // 6. Native Modal Dialogs (Inspect SHA-256, Add/Edit/Override Custom, Remove Confirm, Download Runner)
         let ctx = ui.ctx().clone();
         self.render_inspect_modal(&ctx, state, running);
         self.render_editor_modal(&ctx, state, running);
         self.render_remove_confirm_modal(&ctx, state);
+        self.render_download_modal(&ctx, state, running);
     }
 }
 
@@ -2374,6 +2733,868 @@ impl RunnersView {
         }
         if close_now || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.remove_confirm = None;
+        }
+    }
+
+    fn render_download_modal(
+        &mut self,
+        ctx: &egui::Context,
+        state: &mut SharedAppState,
+        running: bool,
+    ) {
+        if !self.download_modal.open {
+            return;
+        }
+
+        let mut close_now = false;
+        let mut fetch_all = false;
+        let mut fetch_single_id: Option<String> = None;
+        let mut fetch_custom = false;
+        let mut pick_dest = false;
+        let mut cancel_dl_id: Option<String> = None;
+        let mut set_threads_pref: Option<Option<u32>> = None;
+        let mut start_download_payload: Option<Value> = None;
+
+        render_modal_backdrop(ctx, "runners_download_backdrop");
+
+        let screen = ctx.content_rect();
+        let modal_w = (screen.width() - 80.0).clamp(680.0, 840.0);
+        let modal_h = (screen.height() - 64.0).clamp(540.0, 680.0);
+
+        Window::new("Download GTA VI Runner")
+            .id(Id::unique("runners_download_modal"))
+            .title_bar(false)
+            .collapsible(false)
+            .resizable(false)
+            .fade_in(false)
+            .frame(Frame::window(&ctx.style_of(egui::Theme::Dark)).fill(theme::BG_SURFACE_1))
+            .fixed_size(Vec2::new(modal_w, modal_h))
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .order(Order::Foreground)
+            .show(ctx, |ui| {
+                let dm = &mut self.download_modal;
+                let inner_w = (modal_w - 28.0).max(600.0);
+                let busy_download = dm.active_download_id.is_some();
+
+                // Header
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        ui.label(
+                            RichText::new("Download & Install GTA VI Runner")
+                                .font(theme::font_display(18.0))
+                                .color(theme::TEXT_PRIMARY),
+                        );
+                        ui.label(
+                            RichText::new(
+                                "Hardened HTTPS-only WinHTTP engine (TLS 1.2/1.3, SSRF guard, SHA-256 verify, Runner-Local isolation).",
+                            )
+                            .font(theme::font_body(12.0))
+                            .color(theme::TEXT_SECONDARY),
+                        );
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                        if widgets::ghost_button(ui, "Close").clicked() {
+                            close_now = true;
+                        }
+                    });
+                });
+
+                ui.add_space(6.0);
+                ui.separator();
+                ui.add_space(8.0);
+
+                // System Hardware Concurrency + Install Destination Strip
+                Frame::new()
+                    .fill(theme::BG_SURFACE_2)
+                    .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                    .corner_radius(CornerRadius::same(8))
+                    .inner_margin(Margin::symmetric(12, 9))
+                    .show(ui, |ui| {
+                        ui.set_min_width(inner_w - 24.0);
+                        ui.spacing_mut().item_spacing.y = 7.0;
+
+                        // Row 1: System Auto Thread Sizing
+                        let prof = &dm.system_profile;
+                        let avail_gb = (prof.avail_ram_mb as f64) / 1024.0;
+                        let auto_lbl = format!(
+                            "Auto ({} threads · {} CPUs · {:.1} GB RAM avail)",
+                            prof.recommended_range_threads, prof.logical_cpus, avail_gb
+                        );
+
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new("Download Concurrency")
+                                    .font(theme::font_semibold(12.0))
+                                    .color(theme::TEXT_PRIMARY),
+                            );
+                            widgets::pill_badge(ui, &auto_lbl, BadgeTone::Teal);
+
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                let cur_label = match dm.threads_override {
+                                    None => format!(
+                                        "Auto ({} threads)",
+                                        prof.recommended_range_threads
+                                    ),
+                                    Some(n) => format!("{n} thread{}", if n == 1 { "" } else { "s" }),
+                                };
+                                ComboBox::from_id_salt("runner_dl_threads_combo")
+                                    .width(152.0)
+                                    .selected_text(cur_label)
+                                    .show_ui(ui, |ui| {
+                                        let is_auto = dm.threads_override.is_none();
+                                        if ui
+                                            .selectable_label(
+                                                is_auto,
+                                                format!(
+                                                    "Auto ({} threads)",
+                                                    prof.recommended_range_threads
+                                                ),
+                                            )
+                                            .clicked()
+                                            && !is_auto
+                                        {
+                                            set_threads_pref = Some(None);
+                                        }
+                                        for n in [1u32, 2, 4, 6, 8] {
+                                            let selected = dm.threads_override == Some(n);
+                                            let lbl = format!(
+                                                "{n} thread{}",
+                                                if n == 1 { "" } else { "s" }
+                                            );
+                                            if ui.selectable_label(selected, lbl).clicked()
+                                                && !selected
+                                            {
+                                                set_threads_pref = Some(Some(n));
+                                            }
+                                        }
+                                    });
+                                ui.label(
+                                    RichText::new("Worker Pool:")
+                                        .font(theme::font_body(11.5))
+                                        .color(theme::TEXT_MUTED),
+                                );
+                            });
+                        });
+
+                        // Row 2: Install Location Picker
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new("Install Folder:")
+                                    .font(theme::font_semibold(11.8))
+                                    .color(theme::TEXT_MUTED),
+                            );
+                            let dest_display = if dm.custom_install_dir.trim().is_empty() {
+                                format!("{}\\<slug>", dm.default_install_root)
+                            } else {
+                                dm.custom_install_dir.clone()
+                            };
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(truncate_middle_or_end(&dest_display, 46))
+                                        .font(theme::font_mono(11.2))
+                                        .color(theme::TEXT_PRIMARY),
+                                )
+                                .truncate(),
+                            )
+                            .on_hover_text(&dest_display);
+
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if ui
+                                    .add_enabled(!busy_download, secondary_btn_widget("Choose Folder..."))
+                                    .clicked()
+                                {
+                                    pick_dest = true;
+                                }
+                                if !dm.custom_install_dir.trim().is_empty()
+                                    && widgets::ghost_button(ui, "Use Default").clicked()
+                                {
+                                    dm.custom_install_dir.clear();
+                                }
+                                ui.checkbox(
+                                    &mut dm.set_active_after_install,
+                                    RichText::new("Set Active")
+                                        .font(theme::font_body(11.5))
+                                        .color(theme::TEXT_SECONDARY),
+                                );
+                            });
+                        });
+                    });
+
+                ui.add_space(8.0);
+
+                // Live Streaming Download Progress Panel (75ms push events)
+                if let Some(ref prog) = dm.active_progress {
+                    let tone = if prog.done {
+                        if prog.ok {
+                            BadgeTone::Mint
+                        } else if prog.cancelled {
+                            BadgeTone::Gold
+                        } else {
+                            BadgeTone::Crimson
+                        }
+                    } else {
+                        BadgeTone::Teal
+                    };
+                    Frame::new()
+                        .fill(theme::BG_SURFACE_2)
+                        .stroke(Stroke::new(1.1, tone.border()))
+                        .corner_radius(CornerRadius::same(8))
+                        .inner_margin(Margin::symmetric(12, 9))
+                        .show(ui, |ui| {
+                            ui.set_min_width(inner_w - 24.0);
+                            ui.horizontal(|ui| {
+                                let stage_lbl = match prog.stage.as_str() {
+                                    "probing" => "Probing HTTPS",
+                                    "downloading" => "Downloading",
+                                    "verifying" => "Verifying SHA-256",
+                                    "extracting" => "Extracting Safely",
+                                    "registering" => "Registering",
+                                    "done" => "Installed",
+                                    "cancelled" => "Cancelled",
+                                    _ => "Error",
+                                };
+                                widgets::pill_badge(ui, stage_lbl, tone);
+                                ui.label(
+                                    RichText::new(&prog.label)
+                                        .font(theme::font_semibold(12.2))
+                                        .color(theme::TEXT_PRIMARY),
+                                );
+                                if prog.active_threads > 0 && !prog.done {
+                                    widgets::pill_badge(
+                                        ui,
+                                        &format!(
+                                            "{} thread{}",
+                                            prog.active_threads,
+                                            if prog.active_threads == 1 { "" } else { "s" }
+                                        ),
+                                        BadgeTone::Violet,
+                                    );
+                                }
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if !prog.done {
+                                        if widgets::danger_button(ui, "Cancel").clicked() {
+                                            cancel_dl_id = Some(prog.download_id.clone());
+                                        }
+                                    }
+                                    let speed_str = if prog.speed_bps > 0 && !prog.done {
+                                        format!(" · {}/s", format_bytes(prog.speed_bps))
+                                    } else {
+                                        String::new()
+                                    };
+                                    let bytes_str = if prog.total_bytes > 0 {
+                                        format!(
+                                            "{} / {}{speed_str}",
+                                            format_bytes(prog.bytes_downloaded),
+                                            format_bytes(prog.total_bytes)
+                                        )
+                                    } else if prog.bytes_downloaded > 0 {
+                                        format!("{}{speed_str}", format_bytes(prog.bytes_downloaded))
+                                    } else {
+                                        format!("{:.0}%", prog.percent)
+                                    };
+                                    ui.label(
+                                        RichText::new(bytes_str)
+                                            .font(theme::font_mono(11.0))
+                                            .color(theme::TEXT_SECONDARY),
+                                    );
+                                });
+                            });
+                            ui.add_space(5.0);
+                            let frac = (prog.percent / 100.0).clamp(0.0, 1.0);
+                            let (bar_rect, _) = ui.allocate_exact_size(
+                                Vec2::new(ui.available_width(), 6.0),
+                                Sense::hover(),
+                            );
+                            ui.painter().rect_filled(
+                                bar_rect,
+                                CornerRadius::same(3),
+                                theme::BG_SURFACE_3,
+                            );
+                            let fill_w = (bar_rect.width() * frac).max(if frac > 0.0 { 4.0 } else { 0.0 });
+                            ui.painter().rect_filled(
+                                Rect::from_min_size(bar_rect.min, Vec2::new(fill_w, bar_rect.height())),
+                                CornerRadius::same(3),
+                                tone.accent(),
+                            );
+                            if let Some(ref err) = prog.error {
+                                ui.add_space(4.0);
+                                ui.label(
+                                    RichText::new(err)
+                                        .font(theme::font_body(11.5))
+                                        .color(theme::ACCENT_CRIMSON),
+                                );
+                            }
+                        });
+                    ui.add_space(8.0);
+                } else if let Some(ref err) = dm.last_error {
+                    widgets::callout_banner(ui, BadgeTone::Crimson, "Notice", err, None);
+                    ui.add_space(8.0);
+                }
+
+                // Segmented Tab Switcher + Fetch All CTA
+                ui.horizontal(|ui| {
+                    widgets::segmented_control(
+                        ui,
+                        &mut dm.tab,
+                        &[
+                            (
+                                DownloadModalTab::Catalog,
+                                &format!("Verified Catalog ({})", dm.catalog.len()),
+                            ),
+                            (DownloadModalTab::Custom, "Custom Repo / Direct HTTPS URL"),
+                        ],
+                        true,
+                    );
+
+                    if dm.tab == DownloadModalTab::Catalog {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            let lbl = if dm.fetching_releases {
+                                "Fetching Releases..."
+                            } else {
+                                "Fetch All Releases"
+                            };
+                            if ui
+                                .add_enabled(
+                                    !dm.fetching_releases && !busy_download,
+                                    accent_btn_widget(lbl, BadgeTone::Pink),
+                                )
+                                .clicked()
+                            {
+                                fetch_all = true;
+                            }
+                        });
+                    }
+                });
+
+                ui.add_space(8.0);
+
+                let scroll_h = (modal_h - if dm.active_progress.is_some() { 315.0 } else { 240.0 })
+                    .max(200.0);
+
+                ScrollArea::vertical()
+                    .id_salt("runners_download_scroll")
+                    .max_height(scroll_h)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        let content_w = (ui.available_width() - 10.0).max(560.0);
+                        ui.set_max_width(content_w);
+
+                        match dm.tab {
+                            DownloadModalTab::Catalog => {
+                                if dm.loading_catalog && dm.catalog.is_empty() {
+                                    widgets::loading_spinner_row(
+                                        ui,
+                                        "Loading verified open-source runner catalog...",
+                                    );
+                                    return;
+                                }
+
+                                let catalog_snap = dm.catalog.clone();
+                                for entry in &catalog_snap {
+                                    let rel = dm.releases.get(&entry.id).cloned();
+                                    let sel_idx = dm
+                                        .selected_asset_idx
+                                        .entry(entry.id.clone())
+                                        .or_insert(0);
+
+                                    let border = if rel.as_ref().is_some_and(|r| r.ok) {
+                                        theme::with_alpha(theme::ACCENT_TEAL, 130)
+                                    } else {
+                                        theme::BORDER_SUBTLE
+                                    };
+
+                                    Frame::new()
+                                        .fill(theme::BG_SURFACE_2)
+                                        .stroke(Stroke::new(1.0, border))
+                                        .corner_radius(CornerRadius::same(8))
+                                        .inner_margin(Margin::symmetric(12, 10))
+                                        .show(ui, |ui| {
+                                            ui.set_min_width(content_w - 24.0);
+                                            ui.horizontal(|ui| {
+                                                ui.vertical(|ui| {
+                                                    ui.spacing_mut().item_spacing.y = 3.0;
+                                                    ui.horizontal_wrapped(|ui| {
+                                                        ui.label(
+                                                            RichText::new(&entry.name)
+                                                                .font(theme::font_semibold(14.0))
+                                                                .color(theme::TEXT_PRIMARY),
+                                                        );
+                                                        if let Some(sc) = entry.portwatch_score {
+                                                            widgets::pill_badge(
+                                                                ui,
+                                                                &format!("PortWatch {sc:.1}%"),
+                                                                if sc >= 85.0 {
+                                                                    BadgeTone::Mint
+                                                                } else {
+                                                                    BadgeTone::Gold
+                                                                },
+                                                            );
+                                                        }
+                                                        if entry.dev_verified {
+                                                            widgets::pill_badge(
+                                                                ui,
+                                                                "Dev Verified",
+                                                                BadgeTone::Teal,
+                                                            );
+                                                        }
+                                                        if entry.installed_locally {
+                                                            widgets::pill_badge(
+                                                                ui,
+                                                                "Installed",
+                                                                BadgeTone::Violet,
+                                                            );
+                                                        }
+                                                    });
+                                                    ui.label(
+                                                        RichText::new(&entry.source_label)
+                                                            .font(theme::font_mono(11.0))
+                                                            .color(theme::TEXT_MUTED),
+                                                    );
+                                                    ui.label(
+                                                        RichText::new(&entry.description)
+                                                            .font(theme::font_body(11.8))
+                                                            .color(theme::TEXT_SECONDARY),
+                                                    );
+                                                });
+
+                                                ui.with_layout(
+                                                    Layout::right_to_left(Align::Min),
+                                                    |ui| {
+                                                        let fetching_this = dm.fetching_releases
+                                                            && dm
+                                                                .fetching_target
+                                                                .as_deref()
+                                                                .is_none_or(|t| t == entry.id);
+                                                        let chk_lbl = if fetching_this {
+                                                            "Checking..."
+                                                        } else if rel.is_some() {
+                                                            "Refresh"
+                                                        } else {
+                                                            "Check Release"
+                                                        };
+                                                        if ui
+                                                            .add_enabled(
+                                                                !dm.fetching_releases && !busy_download,
+                                                                secondary_btn_widget(chk_lbl),
+                                                            )
+                                                            .clicked()
+                                                        {
+                                                            fetch_single_id = Some(entry.id.clone());
+                                                        }
+                                                    },
+                                                );
+                                            });
+
+                                            if let Some(ref r) = rel {
+                                                ui.add_space(6.0);
+                                                ui.separator();
+                                                ui.add_space(6.0);
+                                                if !r.ok {
+                                                    ui.label(
+                                                        RichText::new(
+                                                            r.error
+                                                                .as_deref()
+                                                                .unwrap_or("Release lookup failed"),
+                                                        )
+                                                        .font(theme::font_body(11.5))
+                                                        .color(theme::ACCENT_CRIMSON),
+                                                    );
+                                                } else if r.assets.is_empty() {
+                                                    ui.label(
+                                                        RichText::new(format!(
+                                                            "Release {} found, but no Windows portable .zip/.7z asset is attached.",
+                                                            r.version.as_deref().unwrap_or("latest")
+                                                        ))
+                                                        .font(theme::font_body(11.5))
+                                                        .color(theme::ACCENT_GOLD),
+                                                    );
+                                                } else {
+                                                    if *sel_idx >= r.assets.len() {
+                                                        *sel_idx = 0;
+                                                    }
+                                                    let chosen = &r.assets[*sel_idx];
+                                                    ui.horizontal(|ui| {
+                                                        if let Some(ref ver) = r.version {
+                                                            widgets::pill_badge(
+                                                                ui,
+                                                                ver,
+                                                                BadgeTone::Pink,
+                                                            );
+                                                        }
+                                                        if r.assets.len() > 1 {
+                                                            ComboBox::from_id_salt(format!(
+                                                                "asset_pick_{}",
+                                                                entry.id
+                                                            ))
+                                                            .width(235.0)
+                                                            .selected_text(&chosen.name)
+                                                            .show_ui(ui, |ui| {
+                                                                for (ai, a) in
+                                                                    r.assets.iter().enumerate()
+                                                                {
+                                                                    let lbl = if a.size_bytes > 0 {
+                                                                        format!(
+                                                                            "{} ({})",
+                                                                            a.name,
+                                                                            format_bytes(
+                                                                                a.size_bytes
+                                                                            )
+                                                                        )
+                                                                    } else {
+                                                                        a.name.clone()
+                                                                    };
+                                                                    ui.selectable_value(
+                                                                        sel_idx, ai, lbl,
+                                                                    );
+                                                                }
+                                                            });
+                                                        } else {
+                                                            ui.label(
+                                                                RichText::new(format!(
+                                                                    "{}{}",
+                                                                    chosen.name,
+                                                                    if chosen.size_bytes > 0 {
+                                                                        format!(
+                                                                            " ({})",
+                                                                            format_bytes(
+                                                                                chosen.size_bytes
+                                                                            )
+                                                                        )
+                                                                    } else {
+                                                                        String::new()
+                                                                    }
+                                                                ))
+                                                                .font(theme::font_mono(11.2))
+                                                                .color(theme::TEXT_PRIMARY),
+                                                            );
+                                                        }
+
+                                                        if chosen.sha256.is_some() {
+                                                            widgets::pill_badge(
+                                                                ui,
+                                                                "SHA-256 Verified",
+                                                                BadgeTone::Mint,
+                                                            );
+                                                        } else {
+                                                            widgets::pill_badge(
+                                                                ui,
+                                                                "No SHA Sidecar",
+                                                                BadgeTone::Muted,
+                                                            );
+                                                        }
+
+                                                        ui.with_layout(
+                                                            Layout::right_to_left(Align::Center),
+                                                            |ui| {
+                                                                if widgets::gradient_cta_button(
+                                                                    ui,
+                                                                    "Download & Install",
+                                                                    None,
+                                                                    Vec2::new(146.0, 28.0),
+                                                                    !busy_download && !running,
+                                                                )
+                                                                .clicked()
+                                                                {
+                                                                    let install_dir_val = if dm
+                                                                        .custom_install_dir
+                                                                        .trim()
+                                                                        .is_empty()
+                                                                    {
+                                                                        Value::Null
+                                                                    } else {
+                                                                        json!(
+                                                                            PathBuf::from(
+                                                                                dm.custom_install_dir
+                                                                                    .trim()
+                                                                            )
+                                                                            .join(&entry.slug)
+                                                                            .display()
+                                                                            .to_string()
+                                                                        )
+                                                                    };
+                                                                    start_download_payload = Some(
+                                                                        json!({
+                                                                            "catalog_id": entry.id,
+                                                                            "slug": entry.slug,
+                                                                            "name": entry.name,
+                                                                            "version": r.version,
+                                                                            "asset_url": chosen.download_url,
+                                                                            "asset_name": chosen.name,
+                                                                            "expected_sha256": chosen.sha256,
+                                                                            "install_dir": install_dir_val,
+                                                                            "set_active": dm.set_active_after_install,
+                                                                            "max_threads": dm.threads_override,
+                                                                        }),
+                                                                    );
+                                                                }
+                                                            },
+                                                        );
+                                                    });
+                                                }
+                                            }
+                                        });
+                                    ui.add_space(7.0);
+                                }
+                            }
+                            DownloadModalTab::Custom => {
+                                Frame::new()
+                                    .fill(theme::BG_SURFACE_2)
+                                    .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                                    .corner_radius(CornerRadius::same(8))
+                                    .inner_margin(Margin::same(14))
+                                    .show(ui, |ui| {
+                                        ui.set_min_width(content_w - 28.0);
+                                        ui.spacing_mut().item_spacing.y = 8.0;
+
+                                        field_label(
+                                            ui,
+                                            "GitHub owner/repo, Forgejo/Codefloe Repo URL, or Direct HTTPS Archive (.zip / .7z)",
+                                        );
+                                        ui.horizontal(|ui| {
+                                            ui.add(
+                                                TextEdit::singleline(&mut dm.custom_source_input)
+                                                    .hint_text(
+                                                        "e.g. recompdev/tequila  or  https://git.gtahub.st/whwin/vodka  or  https://.../runner.zip",
+                                                    )
+                                                    .desired_width(content_w - 175.0),
+                                            );
+                                            if ui
+                                                .add_enabled(
+                                                    !dm.fetching_releases
+                                                        && !busy_download
+                                                        && !dm.custom_source_input.trim().is_empty(),
+                                                    accent_btn_widget(
+                                                        if dm.fetching_releases {
+                                                            "Resolving..."
+                                                        } else {
+                                                            "Resolve Release"
+                                                        },
+                                                        BadgeTone::Teal,
+                                                    ),
+                                                )
+                                                .clicked()
+                                            {
+                                                fetch_custom = true;
+                                            }
+                                        });
+
+                                        ui.checkbox(
+                                            &mut dm.custom_include_prereleases,
+                                            RichText::new("Include pre-releases when checking repository")
+                                                .font(theme::font_body(12.0))
+                                                .color(theme::TEXT_SECONDARY),
+                                        );
+
+                                        ui.horizontal(|ui| {
+                                            ui.vertical(|ui| {
+                                                field_label(ui, "Optional Runner Display Name");
+                                                ui.add(
+                                                    TextEdit::singleline(&mut dm.custom_display_name)
+                                                        .hint_text("Auto-detected from release/folder")
+                                                        .desired_width((content_w - 50.0) * 0.45),
+                                                );
+                                            });
+                                            ui.add_space(10.0);
+                                            ui.vertical(|ui| {
+                                                field_label(ui, "Optional Expected SHA-256 (64 hex)");
+                                                ui.add(
+                                                    TextEdit::singleline(
+                                                        &mut dm.custom_expected_sha256,
+                                                    )
+                                                    .hint_text("Auto-filled if SHA256SUMS.txt present")
+                                                    .desired_width((content_w - 50.0) * 0.50),
+                                                );
+                                            });
+                                        });
+
+                                        if let Some(ref rel) = dm.custom_release {
+                                            ui.add_space(6.0);
+                                            ui.separator();
+                                            ui.add_space(6.0);
+                                            if !rel.ok {
+                                                ui.label(
+                                                    RichText::new(
+                                                        rel.error
+                                                            .as_deref()
+                                                            .unwrap_or("Failed to resolve custom source"),
+                                                    )
+                                                    .font(theme::font_body(12.0))
+                                                    .color(theme::ACCENT_CRIMSON),
+                                                );
+                                            } else if !rel.assets.is_empty() {
+                                                if dm.custom_selected_asset >= rel.assets.len() {
+                                                    dm.custom_selected_asset = 0;
+                                                }
+                                                let chosen = &rel.assets[dm.custom_selected_asset];
+                                                ui.horizontal(|ui| {
+                                                    widgets::pill_badge(
+                                                        ui,
+                                                        rel.version
+                                                            .as_deref()
+                                                            .unwrap_or("Resolved"),
+                                                        BadgeTone::Mint,
+                                                    );
+                                                    ComboBox::from_id_salt("custom_asset_combo")
+                                                        .width(280.0)
+                                                        .selected_text(&chosen.name)
+                                                        .show_ui(ui, |ui| {
+                                                            for (ai, a) in
+                                                                rel.assets.iter().enumerate()
+                                                            {
+                                                                ui.selectable_value(
+                                                                    &mut dm.custom_selected_asset,
+                                                                    ai,
+                                                                    &a.name,
+                                                                );
+                                                            }
+                                                        });
+                                                    if chosen.sha256.is_some()
+                                                        || !dm.custom_expected_sha256.trim().is_empty()
+                                                    {
+                                                        widgets::pill_badge(
+                                                            ui,
+                                                            "SHA-256 Ready",
+                                                            BadgeTone::Mint,
+                                                        );
+                                                    }
+                                                    ui.with_layout(
+                                                        Layout::right_to_left(Align::Center),
+                                                        |ui| {
+                                                            if widgets::gradient_cta_button(
+                                                                ui,
+                                                                "Download & Install",
+                                                                None,
+                                                                Vec2::new(150.0, 28.0),
+                                                                !busy_download && !running,
+                                                            )
+                                                            .clicked()
+                                                            {
+                                                                let sha_val = if !dm
+                                                                    .custom_expected_sha256
+                                                                    .trim()
+                                                                    .is_empty()
+                                                                {
+                                                                    Some(
+                                                                        dm.custom_expected_sha256
+                                                                            .trim()
+                                                                            .to_string(),
+                                                                    )
+                                                                } else {
+                                                                    chosen.sha256.clone()
+                                                                };
+                                                                let name_val = if dm
+                                                                    .custom_display_name
+                                                                    .trim()
+                                                                    .is_empty()
+                                                                {
+                                                                    None
+                                                                } else {
+                                                                    Some(
+                                                                        dm.custom_display_name
+                                                                            .trim()
+                                                                            .to_string(),
+                                                                    )
+                                                                };
+                                                                let install_dir_val = if dm
+                                                                    .custom_install_dir
+                                                                    .trim()
+                                                                    .is_empty()
+                                                                {
+                                                                    Value::Null
+                                                                } else {
+                                                                    json!(dm.custom_install_dir.trim())
+                                                                };
+                                                                start_download_payload = Some(
+                                                                    json!({
+                                                                        "catalog_id": "custom",
+                                                                        "name": name_val,
+                                                                        "version": rel.version,
+                                                                        "asset_url": chosen.download_url,
+                                                                        "asset_name": chosen.name,
+                                                                        "expected_sha256": sha_val,
+                                                                        "install_dir": install_dir_val,
+                                                                        "set_active": dm.set_active_after_install,
+                                                                        "max_threads": dm.threads_override,
+                                                                    }),
+                                                                );
+                                                            }
+                                                        },
+                                                    );
+                                                });
+                                            }
+                                        }
+                                    });
+                            }
+                        }
+                    });
+            });
+
+        if let Some(override_val) = set_threads_pref {
+            self.download_modal.threads_override = override_val;
+            state.rpc.call(
+                "runners:set_download_threads",
+                "runners:set_download_threads",
+                json!({ "threads": override_val }),
+            );
+        }
+        if pick_dest {
+            state.rpc.call(
+                "runners:pick_download_dir",
+                "app:pick_folder",
+                json!({ "title": "Choose Destination Folder for Downloaded Runner (Never <game> or bin\\)" }),
+            );
+        }
+        if fetch_all {
+            self.download_modal.fetching_releases = true;
+            self.download_modal.fetching_target = None;
+            state.rpc.call(
+                "runners:fetch_releases",
+                "runners:fetch_releases",
+                json!({ "max_threads": self.download_modal.threads_override }),
+            );
+        }
+        if let Some(cid) = fetch_single_id {
+            self.download_modal.fetching_releases = true;
+            self.download_modal.fetching_target = Some(cid.clone());
+            state.rpc.call(
+                "runners:fetch_releases",
+                "runners:fetch_releases",
+                json!({
+                    "catalog_id": cid,
+                    "max_threads": self.download_modal.threads_override,
+                }),
+            );
+        }
+        if fetch_custom {
+            self.download_modal.fetching_releases = true;
+            self.download_modal.fetching_target = Some("custom".to_string());
+            state.rpc.call(
+                "runners:fetch_custom_release",
+                "runners:fetch_releases",
+                json!({
+                    "custom_url": self.download_modal.custom_source_input.trim(),
+                    "include_prereleases": self.download_modal.custom_include_prereleases,
+                }),
+            );
+        }
+        if let Some(dl_id) = cancel_dl_id {
+            state.rpc.call(
+                "runners:cancel_download",
+                "runners:cancel_download",
+                json!({ "download_id": dl_id }),
+            );
+        }
+        if let Some(payload) = start_download_payload {
+            self.download_modal.last_error = None;
+            state.rpc.call(
+                "runners:download_runner",
+                "runners:download_runner",
+                payload,
+            );
+        }
+        if close_now || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.download_modal.open = false;
         }
     }
 }

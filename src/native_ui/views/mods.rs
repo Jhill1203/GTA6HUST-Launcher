@@ -1,3 +1,4 @@
+use crate::core::downloader::{DownloadKind, DownloadProgressEvent};
 use crate::native_ui::ansi;
 use crate::native_ui::bridge::RpcResponseMsg;
 use crate::native_ui::modals::mod_install::{InstallOutcome, ModInstallModal, format_bytes};
@@ -278,6 +279,7 @@ pub struct ModsView {
     last_update_check_utc: Option<String>,
     checking_updates: bool,
     toggling_online_updates: bool,
+    active_mod_download: Option<DownloadProgressEvent>,
 
     filter: ModFilter,
     sort: ModSort,
@@ -323,6 +325,7 @@ impl Default for ModsView {
             last_update_check_utc: None,
             checking_updates: false,
             toggling_online_updates: false,
+            active_mod_download: None,
             filter: ModFilter::All,
             sort: ModSort::Health,
             search: String::new(),
@@ -1725,6 +1728,53 @@ impl ModsView {
                                     && !self.checking_updates
                                     && eff_src.source.is_some()
                                     && !matches!(eff_src.source, Some(ModUpdateSource::Disabled));
+                                let has_downloadable = online_upd.is_some_and(|o| {
+                                    o.download_url.is_some()
+                                        || o.status == UpdateCheckStatus::UpdateAvailable
+                                });
+                                let mod_dl_busy = self
+                                    .active_mod_download
+                                    .as_ref()
+                                    .is_some_and(|d| !d.done);
+                                if self.online_updates_enabled && has_downloadable {
+                                    let dl_btn = ui
+                                        .add_enabled(
+                                            !state.is_game_running() && !mod_dl_busy,
+                                            egui::Button::new(
+                                                RichText::new("Download Update")
+                                                    .font(theme::font_semibold(11.5))
+                                                    .color(if !state.is_game_running() && !mod_dl_busy {
+                                                        theme::ACCENT_PINK
+                                                    } else {
+                                                        theme::TEXT_MUTED
+                                                    }),
+                                            )
+                                            .fill(BadgeTone::Pink.fill())
+                                            .stroke(Stroke::new(1.0, BadgeTone::Pink.border()))
+                                            .corner_radius(CornerRadius::same(7)),
+                                        )
+                                        .on_hover_text(
+                                            "Download via multi-threaded HTTPS engine and open Mod Install Modal for collision preview & rollback",
+                                        );
+                                    if dl_btn.clicked() {
+                                        let asset_url =
+                                            online_upd.and_then(|o| o.download_url.clone());
+                                        let expected_sha =
+                                            online_upd.and_then(|o| o.expected_sha256.clone());
+                                        let asset_name =
+                                            online_upd.and_then(|o| o.asset_name.clone());
+                                        state.rpc.call(
+                                            "mods:download_update",
+                                            "mods:download_update",
+                                            json!({
+                                                "mod_id": mod_id,
+                                                "asset_url": asset_url,
+                                                "asset_name": asset_name,
+                                                "expected_sha256": expected_sha,
+                                            }),
+                                        );
+                                    }
+                                }
                                 if ui
                                     .add_enabled(
                                         can_single_check,
@@ -3731,6 +3781,62 @@ impl LauncherView for ModsView {
         }
     }
 
+    fn on_event(&mut self, event: &str, payload: &Value, state: &mut SharedAppState) {
+        if event == "download_progress" {
+            if let Ok(ev) = serde_json::from_value::<DownloadProgressEvent>(payload.clone()) {
+                if ev.kind == DownloadKind::Mod {
+                    if ev.done {
+                        if ev.ok {
+                            if let Some(staged_path) = ev
+                                .result
+                                .as_ref()
+                                .and_then(|r| r.get("staged_file_path"))
+                                .and_then(|v| v.as_str())
+                                .map(|s| s.to_string())
+                            {
+                                let verified_tag = if ev
+                                    .result
+                                    .as_ref()
+                                    .and_then(|r| r.get("verified_expected_sha256"))
+                                    .and_then(|v| v.as_bool())
+                                    == Some(true)
+                                {
+                                    " (SHA-256 verified)"
+                                } else {
+                                    ""
+                                };
+                                state.push_toast(
+                                    BadgeTone::Mint,
+                                    "Mod Update Ready to Stage",
+                                    format!(
+                                        "Downloaded {}{verified_tag} — opening collision preview & rollback modal.",
+                                        ev.label
+                                    ),
+                                );
+                                self.install_modal.open_for_paths(vec![staged_path], state);
+                            }
+                        } else if ev.cancelled {
+                            state.push_toast(
+                                BadgeTone::Gold,
+                                "Mod Download Cancelled",
+                                format!("Cancelled {} and deleted partial files.", ev.label),
+                            );
+                        } else if let Some(ref err) = ev.error {
+                            state.push_toast(
+                                BadgeTone::Crimson,
+                                "Mod Update Download Failed",
+                                err.clone(),
+                            );
+                        }
+                        self.active_mod_download = None;
+                    } else {
+                        self.active_mod_download = Some(ev);
+                    }
+                }
+            }
+        }
+    }
+
     fn on_rpc_response(&mut self, msg: &RpcResponseMsg, state: &mut SharedAppState) -> bool {
         if !msg.tag.starts_with("mods:") {
             return false;
@@ -3916,6 +4022,37 @@ impl LauncherView for ModsView {
             "mods:open_release_url" => {
                 if let Err(e) = &msg.result {
                     state.push_toast(BadgeTone::Crimson, "Open URL Error", e.message.clone());
+                }
+                true
+            }
+            "mods:download_update" => {
+                match &msg.result {
+                    Ok(val) => {
+                        let lbl = val
+                            .get("label")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("Mod update")
+                            .to_string();
+                        state.push_toast(
+                            BadgeTone::Teal,
+                            "Downloading Mod Update",
+                            format!("Streaming {lbl} via hardened multi-threaded WinHTTP..."),
+                        );
+                    }
+                    Err(e) => {
+                        let tone = if e.code == crate::ipc::protocol::ErrorCode::Locked {
+                            BadgeTone::Gold
+                        } else {
+                            BadgeTone::Crimson
+                        };
+                        state.push_toast(tone, "Mod Download Blocked", e.message.clone());
+                    }
+                }
+                true
+            }
+            "mods:cancel_download" => {
+                if let Err(e) = &msg.result {
+                    state.push_toast(BadgeTone::Gold, "Cancel Notice", e.message.clone());
                 }
                 true
             }
@@ -4410,6 +4547,84 @@ impl LauncherView for ModsView {
         // Online Mod Updates (Toggleable ON/OFF) & General How-to-Use Strip
         self.render_updates_and_guide_bar(ui, state);
         ui.add_space(8.0);
+
+        // Active Mod Update Download Progress Strip (75ms push events -> opens ModInstallModal)
+        if let Some(prog) = self.active_mod_download.clone() {
+            let mut want_cancel = false;
+            Frame::new()
+                .fill(theme::BG_SURFACE_2)
+                .stroke(Stroke::new(1.1, BadgeTone::Teal.border()))
+                .corner_radius(CornerRadius::same(theme::RADIUS_MD))
+                .inner_margin(Margin::symmetric(14, 9))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        widgets::pill_badge(
+                            ui,
+                            match prog.stage.as_str() {
+                                "probing" => "Probing HTTPS",
+                                "verifying" => "Verifying SHA-256",
+                                _ => "Downloading Update",
+                            },
+                            BadgeTone::Teal,
+                        );
+                        ui.label(
+                            RichText::new(&prog.label)
+                                .font(theme::font_semibold(12.2))
+                                .color(theme::TEXT_PRIMARY),
+                        );
+                        if prog.active_threads > 0 {
+                            widgets::pill_badge(
+                                ui,
+                                &format!("{} threads", prog.active_threads),
+                                BadgeTone::Violet,
+                            );
+                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if widgets::danger_button(ui, "Cancel").clicked() {
+                                want_cancel = true;
+                            }
+                            let speed = if prog.speed_bps > 0 {
+                                format!(" · {}/s", format_bytes(prog.speed_bps))
+                            } else {
+                                String::new()
+                            };
+                            let sz = if prog.total_bytes > 0 {
+                                format!(
+                                    "{} / {}{speed}",
+                                    format_bytes(prog.bytes_downloaded),
+                                    format_bytes(prog.total_bytes)
+                                )
+                            } else {
+                                format!("{}{speed}", format_bytes(prog.bytes_downloaded))
+                            };
+                            ui.label(
+                                RichText::new(sz)
+                                    .font(theme::font_mono(11.0))
+                                    .color(theme::TEXT_SECONDARY),
+                            );
+                        });
+                    });
+                    ui.add_space(5.0);
+                    let frac = (prog.percent / 100.0).clamp(0.0, 1.0);
+                    let (rect, _) =
+                        ui.allocate_exact_size(Vec2::new(ui.available_width(), 5.0), Sense::hover());
+                    ui.painter()
+                        .rect_filled(rect, CornerRadius::same(3), theme::BG_SURFACE_3);
+                    ui.painter().rect_filled(
+                        Rect::from_min_size(rect.min, Vec2::new((rect.width() * frac).max(3.0), rect.height())),
+                        CornerRadius::same(3),
+                        theme::ACCENT_TEAL,
+                    );
+                });
+            if want_cancel {
+                state.rpc.call(
+                    "mods:cancel_download",
+                    "mods:cancel_download",
+                    json!({ "download_id": prog.download_id }),
+                );
+            }
+            ui.add_space(8.0);
+        }
 
         // Drag-and-Drop Bar
         self.render_dropzone_bar(ui, state);

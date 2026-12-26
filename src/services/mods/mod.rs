@@ -26,8 +26,9 @@ use crate::services::mods::registry::{
 };
 use crate::services::mods::toggle::{toggle_mod, uninstall_mod};
 use crate::services::mods::updates::{
-    UpdateCheckStatus, check_mod_updates, load_updates_cache, resolve_effective_source,
-    set_mod_update_source, set_online_updates_enabled,
+    UpdateCheckStatus, cancel_mod_download, check_mod_updates, download_mod_update,
+    load_updates_cache, resolve_effective_source, set_mod_update_source,
+    set_online_updates_enabled,
 };
 use crate::services::mods::usage_guides::{
     build_general_usage_guide, build_mod_usage_guide, has_curated_guide,
@@ -49,6 +50,8 @@ use serde_json::{Value, json};
 /// - `mods:get_vise_integrity`
 /// - `mods:set_online_updates_enabled`
 /// - `mods:check_updates`
+/// - `mods:download_update`
+/// - `mods:cancel_download`
 /// - `mods:set_update_source`
 /// - `mods:get_usage_guide`
 /// - `mods:open_release_url`
@@ -225,6 +228,8 @@ pub fn handle(op: &str, params: Value, ctx: &AppContext) -> ApiResult<Value> {
             let mod_id = params.get("mod_id").and_then(|v| v.as_str());
             check_mod_updates(ctx, mod_id)
         }
+        "download_update" => download_mod_update(ctx, params),
+        "cancel_download" => cancel_mod_download(params),
         "set_update_source" => {
             let mod_id = params
                 .get("mod_id")
