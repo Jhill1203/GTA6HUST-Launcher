@@ -55,6 +55,7 @@ pub fn dispatch(cmd: &str, params: Value, ctx: &AppContext) -> ApiResult<Value> 
         "app" => handle_app(op, params, ctx),
         "backups" => backup::handle(op, params, ctx),
         "launch" => services::launcher::handle(op, params, ctx),
+        "shaders" => services::shaders::handle(op, params, ctx),
         "graphics" => services::graphics::handle(op, params, ctx),
         "controls" => services::controls::handle(op, params, ctx),
         "mods" => services::mods::handle(op, params, ctx),
@@ -355,7 +356,7 @@ mod tests {
         assert!(ctx.dirty.load(Ordering::Relaxed));
 
         // Ensure router reaches every Wave 2B stub namespace without panicking
-        for ns in ["launch", "graphics", "controls", "mods", "logs", "runners"] {
+        for ns in ["launch", "shaders", "graphics", "controls", "mods", "logs", "runners"] {
             let err = dispatch(&format!("{ns}:__ping_stub__"), json!({}), &ctx).unwrap_err();
             assert_eq!(err.code, crate::ipc::protocol::ErrorCode::NotFound);
         }
