@@ -130,14 +130,14 @@ fn apply_sgr_params(
             }
             39 => *color = default_color,
             30 => *color = Color32::from_rgb(0x88, 0x7B, 0x9E),
-            31 | 91 => *color = theme::ACCENT_CRIMSON,
-            32 | 92 => *color = theme::ACCENT_MINT,
-            33 | 93 => *color = theme::ACCENT_GOLD,
+            31 | 91 => *color = theme::accent_crimson(),
+            32 | 92 => *color = theme::accent_mint(),
+            33 | 93 => *color = theme::accent_gold(),
             34 | 94 => *color = Color32::from_rgb(0x74, 0xB9, 0xFF),
-            35 | 95 => *color = theme::ACCENT_PINK,
-            36 | 96 => *color = theme::ACCENT_TEAL,
-            37 | 97 => *color = theme::TEXT_PRIMARY,
-            90 => *color = theme::TEXT_MUTED,
+            35 | 95 => *color = theme::accent_pink(),
+            36 | 96 => *color = theme::accent_teal(),
+            37 | 97 => *color = theme::text_primary(),
+            90 => *color = theme::text_muted(),
             38 if idx + 2 < parts.len() && parts[idx + 1] == 5 => {
                 *color = xterm_256_color(parts[idx + 2] as u8);
                 idx += 2;
@@ -159,14 +159,14 @@ fn apply_sgr_params(
 fn xterm_256_color(code: u8) -> Color32 {
     match code {
         0..=15 => match code % 8 {
-            0 => theme::TEXT_MUTED,
-            1 => theme::ACCENT_CRIMSON,
-            2 => theme::ACCENT_MINT,
-            3 => theme::ACCENT_GOLD,
+            0 => theme::text_muted(),
+            1 => theme::accent_crimson(),
+            2 => theme::accent_mint(),
+            3 => theme::accent_gold(),
             4 => Color32::from_rgb(0x74, 0xB9, 0xFF),
-            5 => theme::ACCENT_PINK,
-            6 => theme::ACCENT_TEAL,
-            _ => theme::TEXT_PRIMARY,
+            5 => theme::accent_pink(),
+            6 => theme::accent_teal(),
+            _ => theme::text_primary(),
         },
         16..=231 => {
             let n = code - 16;
@@ -217,7 +217,7 @@ mod tests {
     fn ansi_strips_escape_codes_and_nuls() {
         let raw = "\x1b[32mINFO\x1b[0m hello\x00 world";
         assert_eq!(strip_ansi_str(raw), "INFO hello world");
-        let job = ansi_line_to_layout_job(raw, 12.0, theme::TEXT_PRIMARY);
+        let job = ansi_line_to_layout_job(raw, 12.0, theme::text_primary());
         assert!(job.text.contains("INFO"));
         assert!(job.text.contains("hello world"));
         assert!(!job.text.contains('\0'));

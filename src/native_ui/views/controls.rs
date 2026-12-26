@@ -533,7 +533,7 @@ const LIGHTBAR_SWATCHES: &[(&str, &str, Option<Color32>)] = &[
     ("Blue", "blue", Some(Color32::from_rgb(0x25, 0x63, 0xEB))),
     ("Red", "red", Some(Color32::from_rgb(0xEF, 0x44, 0x44))),
     ("Amber", "amber", Some(Color32::from_rgb(0xF5, 0x9E, 0x0B))),
-    ("Vice Pink", "#F24998", Some(theme::ACCENT_PINK)),
+    ("Vice Pink", "#F24998", Some(Color32::from_rgb(0xF2, 0x49, 0x98))),
     ("White", "white", Some(Color32::from_rgb(0xF4, 0xF4, 0xFA))),
 ];
 
@@ -1277,10 +1277,10 @@ impl ControlsView {
     ) {
         let arb = &snap.arbitration;
         let accent = match arb.active_engine.as_str() {
-            "truekeys" => theme::ACCENT_TEAL,
-            "hustler" => theme::ACCENT_GOLD,
-            "conflict_both" => theme::ACCENT_CRIMSON,
-            _ => theme::ACCENT_CORAL,
+            "truekeys" => theme::accent_teal(),
+            "hustler" => theme::accent_gold(),
+            "conflict_both" => theme::accent_crimson(),
+            _ => theme::accent_coral(),
         };
 
         widgets::accent_card(ui, accent, |ui| {
@@ -1349,13 +1349,13 @@ impl ControlsView {
                                     RichText::new("Switch to Hustler Built-In")
                                         .font(theme::font_semibold(12.0))
                                         .color(if game_running {
-                                            theme::TEXT_MUTED
+                                            theme::text_muted()
                                         } else {
-                                            theme::ACCENT_GOLD
+                                            theme::accent_gold()
                                         }),
                                 )
-                                .fill(theme::BG_SURFACE_2)
-                                .stroke(Stroke::new(1.0, theme::BORDER_STRONG))
+                                .fill(theme::bg_surface_2())
+                                .stroke(Stroke::new(1.0, theme::border_strong()))
                                 .corner_radius(CornerRadius::same(7)),
                             )
                             .on_disabled_hover_text("Close the game before switching KBM engines.")
@@ -1374,15 +1374,15 @@ impl ControlsView {
                                     RichText::new("Switch to TrueKeys")
                                         .font(theme::font_semibold(12.0))
                                         .color(if game_running {
-                                            theme::TEXT_MUTED
+                                            theme::text_muted()
                                         } else {
-                                            theme::ACCENT_TEAL
+                                            theme::accent_teal()
                                         }),
                                 )
-                                .fill(theme::with_alpha(theme::ACCENT_TEAL, 30))
+                                .fill(theme::with_alpha(theme::accent_teal(), 30))
                                 .stroke(Stroke::new(
                                     1.0,
-                                    theme::with_alpha(theme::ACCENT_TEAL, 120),
+                                    theme::with_alpha(theme::accent_teal(), 120),
                                 ))
                                 .corner_radius(CornerRadius::same(7)),
                             )
@@ -1401,7 +1401,7 @@ impl ControlsView {
                     ui.label(
                         RichText::new(format!("! {w}"))
                             .font(theme::font_body(12.0))
-                            .color(theme::ACCENT_GOLD),
+                            .color(theme::accent_gold()),
                     );
                 }
             }
@@ -1476,7 +1476,7 @@ impl ControlsView {
                                 "All controls start locked while the game is running. Opt in to edit verified hot-reload targets live with post-save health checks.",
                             )
                             .font(theme::font_body(12.0))
-                            .color(theme::TEXT_SECONDARY),
+                            .color(theme::text_secondary()),
                         );
                     }
                 });
@@ -1571,13 +1571,13 @@ impl ControlsView {
                                 RichText::new("Restore before-w4.bak")
                                     .font(theme::font_semibold(11.5))
                                     .color(if game_running {
-                                        theme::TEXT_MUTED
+                                        theme::text_muted()
                                     } else {
-                                        theme::TEXT_SECONDARY
+                                        theme::text_secondary()
                                     }),
                             )
-                            .fill(theme::BG_SURFACE_2)
-                            .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                            .fill(theme::bg_surface_2())
+                            .stroke(Stroke::new(1.0, theme::border_subtle()))
                             .corner_radius(CornerRadius::same(7)),
                         )
                         .clicked()
@@ -1597,13 +1597,13 @@ impl ControlsView {
                                 RichText::new("Restore Baseline")
                                     .font(theme::font_semibold(11.5))
                                     .color(if game_running {
-                                        theme::TEXT_MUTED
+                                        theme::text_muted()
                                     } else {
-                                        theme::ACCENT_CORAL
+                                        theme::accent_coral()
                                     }),
                             )
-                            .fill(theme::BG_SURFACE_2)
-                            .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                            .fill(theme::bg_surface_2())
+                            .stroke(Stroke::new(1.0, theme::border_subtle()))
                             .corner_radius(CornerRadius::same(7)),
                         )
                         .clicked()
@@ -1652,8 +1652,8 @@ impl ControlsView {
             // Left Context Sidebar — explicit top-down vertical layout inside Frame
             // so every context item sits cleanly on its own row (zero count stacking!)
             Frame::new()
-                .fill(theme::BG_SURFACE_1)
-                .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                .fill(theme::bg_surface_1())
+                .stroke(Stroke::new(1.0, theme::border_subtle()))
                 .corner_radius(CornerRadius::same(theme::RADIUS_MD))
                 .inner_margin(Margin::same(8))
                 .show(ui, |ui| {
@@ -1664,7 +1664,7 @@ impl ControlsView {
                         ui.label(
                             RichText::new("CONTEXTS")
                                 .font(theme::font_semibold(10.0))
-                                .color(theme::TEXT_MUTED),
+                                .color(theme::text_muted()),
                         );
                         ui.add_space(2.0);
 
@@ -1706,9 +1706,9 @@ impl ControlsView {
                             }
                             let p = ui.painter();
                             let bg = if active {
-                                theme::with_alpha(theme::ACCENT_PINK, 40)
+                                theme::with_alpha(theme::accent_pink(), 40)
                             } else if resp.hovered() {
-                                theme::BG_SURFACE_2
+                                theme::bg_surface_2()
                             } else {
                                 Color32::TRANSPARENT
                             };
@@ -1717,7 +1717,7 @@ impl ControlsView {
                                 p.rect_stroke(
                                     rect,
                                     CornerRadius::same(7),
-                                    Stroke::new(1.0, theme::with_alpha(theme::ACCENT_PINK, 130)),
+                                    Stroke::new(1.0, theme::with_alpha(theme::accent_pink(), 130)),
                                     StrokeKind::Inside,
                                 );
                             }
@@ -1727,15 +1727,15 @@ impl ControlsView {
                                 cat.label(),
                                 theme::font_semibold(12.0),
                                 if active {
-                                    theme::TEXT_PRIMARY
+                                    theme::text_primary()
                                 } else {
-                                    theme::TEXT_SECONDARY
+                                    theme::text_secondary()
                                 },
                             );
                             let count_col = if dirty_cat {
-                                theme::ACCENT_GOLD
+                                theme::accent_gold()
                             } else {
-                                theme::TEXT_MUTED
+                                theme::text_muted()
                             };
                             let right_txt = if dirty_cat {
                                 format!("* {count}")
@@ -1877,9 +1877,9 @@ impl ControlsView {
             };
 
             let stroke_col = if is_dirty {
-                theme::with_alpha(theme::ACCENT_GOLD, 160)
+                theme::with_alpha(theme::accent_gold(), 160)
             } else {
-                theme::BORDER_SUBTLE
+                theme::border_subtle()
             };
 
             let card_inner_w = (ui.available_width() - 24.0).max(320.0);
@@ -1893,7 +1893,7 @@ impl ControlsView {
             let left_col_w = (card_inner_w - right_col_w - 12.0).max(180.0);
 
             Frame::new()
-                .fill(theme::BG_SURFACE_1)
+                .fill(theme::bg_surface_1())
                 .stroke(Stroke::new(1.0, stroke_col))
                 .corner_radius(CornerRadius::same(8))
                 .inner_margin(Margin::symmetric(12, 9))
@@ -1910,7 +1910,7 @@ impl ControlsView {
                                 ui.label(
                                     RichText::new(&b.label)
                                         .font(theme::font_semibold(13.0))
-                                        .color(theme::TEXT_PRIMARY),
+                                        .color(theme::text_primary()),
                                 );
                                 if b.descriptor_kind == "PairedNativeAndAlias"
                                     || b.descriptor_kind == "MultiSectionAlias"
@@ -1942,7 +1942,7 @@ impl ControlsView {
                             ui.label(
                                 RichText::new(&b.about)
                                     .font(theme::font_body(11.5))
-                                    .color(theme::TEXT_MUTED),
+                                    .color(theme::text_muted()),
                             );
                         });
 
@@ -1968,7 +1968,7 @@ impl ControlsView {
                                         ui.label(
                                             RichText::new("Custom (edit in Expert Mode)")
                                                 .font(theme::font_semibold(11.0))
-                                                .color(theme::ACCENT_GOLD),
+                                                .color(theme::accent_gold()),
                                         )
                                         .on_hover_text(reason);
                                     });
@@ -1978,11 +1978,11 @@ impl ControlsView {
                                     self.sync_dirty(state);
                                 }
                                 let hi = if is_dirty {
-                                    Some(theme::ACCENT_GOLD)
+                                    Some(theme::accent_gold())
                                 } else if current_key.is_empty() {
-                                    Some(theme::TEXT_MUTED)
+                                    Some(theme::text_muted())
                                 } else {
-                                    Some(theme::ACCENT_TEAL)
+                                    Some(theme::accent_teal())
                                 };
                                 let resp = ui
                                     .add_enabled(
@@ -1990,18 +1990,18 @@ impl ControlsView {
                                         egui::Button::new(
                                             RichText::new(&display_key)
                                                 .font(theme::font_mono(12.5))
-                                                .color(hi.unwrap_or(theme::TEXT_PRIMARY)),
+                                                .color(hi.unwrap_or(theme::text_primary())),
                                         )
                                         .fill(theme::with_alpha(
-                                            hi.unwrap_or(theme::BG_SURFACE_3),
+                                            hi.unwrap_or(theme::bg_surface_3()),
                                             if can_edit { 34 } else { 18 },
                                         ))
                                         .stroke(Stroke::new(
                                             1.0,
                                             if can_edit {
-                                                hi.unwrap_or(theme::BORDER_STRONG)
+                                                hi.unwrap_or(theme::border_strong())
                                             } else {
-                                                theme::BORDER_SUBTLE
+                                                theme::border_subtle()
                                             },
                                         ))
                                         .corner_radius(CornerRadius::same(6))
@@ -2101,13 +2101,13 @@ impl ControlsView {
             let meta_left_w = (meta_card_w - meta_right_w - 12.0).max(180.0);
 
             Frame::new()
-                .fill(theme::BG_SURFACE_1)
+                .fill(theme::bg_surface_1())
                 .stroke(Stroke::new(
                     1.0,
                     if is_dirty {
-                        theme::with_alpha(theme::ACCENT_GOLD, 160)
+                        theme::with_alpha(theme::accent_gold(), 160)
                     } else {
-                        theme::BORDER_SUBTLE
+                        theme::border_subtle()
                     },
                 ))
                 .corner_radius(CornerRadius::same(8))
@@ -2124,12 +2124,12 @@ impl ControlsView {
                                 ui.label(
                                     RichText::new(meta.label)
                                         .font(theme::font_semibold(12.5))
-                                        .color(theme::TEXT_PRIMARY),
+                                        .color(theme::text_primary()),
                                 );
                                 ui.label(
                                     RichText::new(meta.key)
                                         .font(theme::font_mono(10.5))
-                                        .color(theme::TEXT_MUTED),
+                                        .color(theme::text_muted()),
                                 );
                                 if is_dirty {
                                     widgets::pill_badge(ui, "EDITED", BadgeTone::Gold);
@@ -2138,7 +2138,7 @@ impl ControlsView {
                             ui.label(
                                 RichText::new(meta.about)
                                     .font(theme::font_body(11.5))
-                                    .color(theme::TEXT_MUTED),
+                                    .color(theme::text_muted()),
                             );
                         });
 
@@ -2238,12 +2238,12 @@ impl ControlsView {
                                             egui::Button::new(
                                                 RichText::new(&disp)
                                                     .font(theme::font_mono(12.0))
-                                                    .color(theme::ACCENT_TEAL),
+                                                    .color(theme::accent_teal()),
                                             )
-                                            .fill(theme::with_alpha(theme::ACCENT_TEAL, 30))
+                                            .fill(theme::with_alpha(theme::accent_teal(), 30))
                                             .stroke(Stroke::new(
                                                 1.0,
-                                                theme::with_alpha(theme::ACCENT_TEAL, 120),
+                                                theme::with_alpha(theme::accent_teal(), 120),
                                             ))
                                             .corner_radius(CornerRadius::same(6))
                                             .min_size(Vec2::new(86.0, 26.0)),
@@ -2342,8 +2342,8 @@ impl ControlsView {
         ui.horizontal_top(|ui| {
             // Left: 25-Section Inheritance Tree (explicit vertical layout inside Frame!)
             Frame::new()
-                .fill(theme::BG_SURFACE_1)
-                .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                .fill(theme::bg_surface_1())
+                .stroke(Stroke::new(1.0, theme::border_subtle()))
                 .corner_radius(CornerRadius::same(theme::RADIUS_MD))
                 .inner_margin(Margin::same(8))
                 .show(ui, |ui| {
@@ -2356,7 +2356,7 @@ impl ControlsView {
                                 snap.truekeys.sections.len()
                             ))
                             .font(theme::font_semibold(10.0))
-                            .color(theme::TEXT_MUTED),
+                            .color(theme::text_muted()),
                         );
                         ui.add_space(4.0);
                         ScrollArea::vertical()
@@ -2379,9 +2379,9 @@ impl ControlsView {
                                     }
                                     let p = ui.painter();
                                     let bg = if active {
-                                        theme::with_alpha(theme::ACCENT_PINK, 38)
+                                        theme::with_alpha(theme::accent_pink(), 38)
                                     } else if resp.hovered() {
-                                        theme::BG_SURFACE_2
+                                        theme::bg_surface_2()
                                     } else {
                                         Color32::TRANSPARENT
                                     };
@@ -2392,7 +2392,7 @@ impl ControlsView {
                                             CornerRadius::same(6),
                                             Stroke::new(
                                                 1.0,
-                                                theme::with_alpha(theme::ACCENT_PINK, 130),
+                                                theme::with_alpha(theme::accent_pink(), 130),
                                             ),
                                             StrokeKind::Inside,
                                         );
@@ -2408,11 +2408,11 @@ impl ControlsView {
                                         label,
                                         theme::font_mono(11.0),
                                         if active {
-                                            theme::TEXT_PRIMARY
+                                            theme::text_primary()
                                         } else if sec.parent.as_deref() == Some("-") {
-                                            theme::ACCENT_GOLD
+                                            theme::accent_gold()
                                         } else {
-                                            theme::TEXT_SECONDARY
+                                            theme::text_secondary()
                                         },
                                     );
                                     let tag = if has_gen {
@@ -2426,9 +2426,9 @@ impl ControlsView {
                                         tag,
                                         theme::font_mono(10.0),
                                         if has_gen {
-                                            theme::ACCENT_VIOLET
+                                            theme::accent_violet()
                                         } else {
-                                            theme::TEXT_MUTED
+                                            theme::text_muted()
                                         },
                                     );
                                     ui.add_space(2.0);
@@ -2458,7 +2458,7 @@ impl ControlsView {
                             ui.label(
                                 RichText::new(format!("[{}]", sec.name))
                                     .font(theme::font_mono(15.0))
-                                    .color(theme::TEXT_PRIMARY),
+                                    .color(theme::text_primary()),
                             );
                             match sec.parent.as_deref() {
                                 Some("-") => widgets::pill_badge(
@@ -2514,7 +2514,7 @@ impl ControlsView {
                                 ui.label(
                                     RichText::new("Add Line:")
                                         .font(theme::font_semibold(11.5))
-                                        .color(theme::TEXT_SECONDARY),
+                                        .color(theme::text_secondary()),
                                 );
                                 ui.add(
                                     TextEdit::singleline(&mut self.expert_add_key)
@@ -2552,7 +2552,7 @@ impl ControlsView {
                                         egui::Button::new(
                                             RichText::new("+ Stage Add")
                                                 .font(theme::font_semibold(11.5))
-                                                .color(theme::ACCENT_MINT),
+                                                .color(theme::accent_mint()),
                                         )
                                         .fill(BadgeTone::Mint.fill())
                                         .stroke(Stroke::new(1.0, BadgeTone::Mint.border()))
@@ -2576,10 +2576,10 @@ impl ControlsView {
                                 ui.label(
                                     RichText::new("DSL Chips:")
                                         .font(theme::font_semibold(10.5))
-                                        .color(theme::TEXT_MUTED),
+                                        .color(theme::text_muted()),
                                 );
                                 for &chip in DSL_CHIPS {
-                                    if widgets::keycap_chip(ui, chip, Some(theme::ACCENT_VIOLET))
+                                    if widgets::keycap_chip(ui, chip, Some(theme::accent_violet()))
                                         .clicked()
                                     {
                                         let target_buf = if self.expert_editing_line.is_some() {
@@ -2600,8 +2600,8 @@ impl ControlsView {
                         if self.expert_show_action_picker {
                             ui.add_space(8.0);
                             Frame::new()
-                                .fill(theme::BG_SURFACE_2)
-                                .stroke(Stroke::new(1.0, theme::BORDER_STRONG))
+                                .fill(theme::bg_surface_2())
+                                .stroke(Stroke::new(1.0, theme::border_strong()))
                                 .corner_radius(CornerRadius::same(8))
                                 .inner_margin(Margin::same(10))
                                 .show(ui, |ui| {
@@ -2613,7 +2613,7 @@ impl ControlsView {
                                                 snap.truekeys.action_names.len()
                                             ))
                                             .font(theme::font_semibold(11.5))
-                                            .color(theme::ACCENT_TEAL),
+                                            .color(theme::accent_teal()),
                                         );
                                         ui.add(
                                             TextEdit::singleline(&mut self.expert_action_query)
@@ -2633,7 +2633,7 @@ impl ControlsView {
                                                 continue;
                                             }
                                             let hi = if act.mapped {
-                                                Some(theme::ACCENT_TEAL)
+                                                Some(theme::accent_teal())
                                             } else {
                                                 None
                                             };
@@ -2669,7 +2669,7 @@ impl ControlsView {
                                             ui.label(
                                                 RichText::new("No matching INPUT_* action names.")
                                                     .font(theme::font_body(11.5))
-                                                    .color(theme::TEXT_MUTED),
+                                                    .color(theme::text_muted()),
                                             );
                                         }
                                     });
@@ -2696,7 +2696,7 @@ impl ControlsView {
                                     ui.label(
                                         RichText::new(format!("{k} = {v}"))
                                             .font(theme::font_mono(12.0))
-                                            .color(theme::TEXT_PRIMARY),
+                                            .color(theme::text_primary()),
                                     );
                                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                         if widgets::ghost_button(ui, "Remove").clicked() {
@@ -2738,15 +2738,15 @@ impl ControlsView {
                         let is_editing = self.expert_editing_line == Some(entry.line_index);
 
                         let border = if staged_del {
-                            theme::ACCENT_CRIMSON
+                            theme::accent_crimson()
                         } else if staged_upd.is_some() {
-                            theme::ACCENT_GOLD
+                            theme::accent_gold()
                         } else {
-                            theme::BORDER_SUBTLE
+                            theme::border_subtle()
                         };
 
                         Frame::new()
-                            .fill(theme::BG_SURFACE_1)
+                            .fill(theme::bg_surface_1())
                             .stroke(Stroke::new(1.0, border))
                             .corner_radius(CornerRadius::same(7))
                             .inner_margin(Margin::symmetric(10, 7))
@@ -2757,7 +2757,7 @@ impl ControlsView {
                                         ui.label(
                                             RichText::new(format!("L{}", entry.line_index + 1))
                                                 .font(theme::font_mono(10.5))
-                                                .color(theme::TEXT_MUTED),
+                                                .color(theme::text_muted()),
                                         );
                                         ui.add(
                                             TextEdit::singleline(&mut self.expert_edit_key)
@@ -2819,7 +2819,7 @@ impl ControlsView {
                                         ui.label(
                                             RichText::new(format!("L{:>3}", entry.line_index + 1))
                                                 .font(theme::font_mono(10.5))
-                                                .color(theme::TEXT_MUTED),
+                                                .color(theme::text_muted()),
                                         );
                                         widgets::pill_badge(
                                             ui,
@@ -2833,7 +2833,7 @@ impl ControlsView {
                                         ui.label(
                                             RichText::new("=")
                                                 .font(theme::font_mono(11.5))
-                                                .color(theme::TEXT_MUTED),
+                                                .color(theme::text_muted()),
                                         );
 
                                         // Colorized DSL tokens
@@ -2843,23 +2843,23 @@ impl ControlsView {
                                                 || tok.starts_with("hold:")
                                                 || tok.starts_with("toggle:")
                                             {
-                                                theme::ACCENT_PINK
+                                                theme::accent_pink()
                                             } else if tok.starts_with("key:")
                                                 || tok.starts_with("pad:")
                                                 || tok.starts_with("weapon:")
                                                 || tok.starts_with("layer:")
                                             {
-                                                theme::ACCENT_TEAL
+                                                theme::accent_teal()
                                             } else if tok.starts_with('@') {
-                                                theme::ACCENT_GOLD
+                                                theme::accent_gold()
                                             } else {
-                                                theme::TEXT_PRIMARY
+                                                theme::text_primary()
                                             };
                                             ui.label(
                                                 RichText::new(tok)
                                                     .font(theme::font_mono(11.5))
                                                     .color(if staged_del {
-                                                        theme::TEXT_MUTED
+                                                        theme::text_muted()
                                                     } else {
                                                         col
                                                     }),
@@ -2981,13 +2981,13 @@ impl ControlsView {
                             RichText::new("Reset to DEFAULT_BINDINGS_INI")
                                 .font(theme::font_semibold(11.5))
                                 .color(if game_running {
-                                    theme::TEXT_MUTED
+                                    theme::text_muted()
                                 } else {
-                                    theme::ACCENT_CORAL
+                                    theme::accent_coral()
                                 }),
                         )
-                        .fill(theme::BG_SURFACE_2)
-                        .stroke(Stroke::new(1.0, theme::BORDER_STRONG))
+                        .fill(theme::bg_surface_2())
+                        .stroke(Stroke::new(1.0, theme::border_strong()))
                         .corner_radius(CornerRadius::same(7)),
                     )
                     .clicked()
@@ -3009,22 +3009,22 @@ impl ControlsView {
                     RichText::new(lbl)
                         .font(theme::font_semibold(11.5))
                         .color(if active {
-                            theme::TEXT_PRIMARY
+                            theme::text_primary()
                         } else {
-                            theme::TEXT_SECONDARY
+                            theme::text_secondary()
                         }),
                 )
                 .fill(if active {
-                    theme::with_alpha(theme::ACCENT_PINK, 48)
+                    theme::with_alpha(theme::accent_pink(), 48)
                 } else {
-                    theme::BG_SURFACE_2
+                    theme::bg_surface_2()
                 })
                 .stroke(Stroke::new(
                     1.0,
                     if active {
-                        theme::with_alpha(theme::ACCENT_PINK, 150)
+                        theme::with_alpha(theme::accent_pink(), 150)
                     } else {
-                        theme::BORDER_SUBTLE
+                        theme::border_subtle()
                     },
                 ))
                 .corner_radius(CornerRadius::same(7));
@@ -3090,12 +3090,12 @@ impl ControlsView {
                                 ui.label(
                                     RichText::new(opt.label)
                                         .font(theme::font_semibold(12.5))
-                                        .color(theme::TEXT_PRIMARY),
+                                        .color(theme::text_primary()),
                                 );
                                 ui.label(
                                     RichText::new(opt.key)
                                         .font(theme::font_mono(10.5))
-                                        .color(theme::TEXT_MUTED),
+                                        .color(theme::text_muted()),
                                 );
                                 if restart_only {
                                     widgets::pill_badge(ui, "Restart Required", BadgeTone::Gold);
@@ -3109,7 +3109,7 @@ impl ControlsView {
                             ui.label(
                                 RichText::new(opt.about)
                                     .font(theme::font_body(11.5))
-                                    .color(theme::TEXT_MUTED),
+                                    .color(theme::text_muted()),
                             );
                         });
 
@@ -3237,12 +3237,12 @@ impl ControlsView {
                                 ui.label(
                                     RichText::new(slot.label)
                                         .font(theme::font_semibold(12.5))
-                                        .color(theme::TEXT_PRIMARY),
+                                        .color(theme::text_primary()),
                                 );
                                 ui.label(
                                     RichText::new(slot.key)
                                         .font(theme::font_mono(10.5))
-                                        .color(theme::TEXT_MUTED),
+                                        .color(theme::text_muted()),
                                 );
                                 if slot.multi_key {
                                     widgets::pill_badge(ui, "Multi-Key", BadgeTone::Neutral);
@@ -3254,7 +3254,7 @@ impl ControlsView {
                             ui.label(
                                 RichText::new(slot.about)
                                     .font(theme::font_body(11.5))
-                                    .color(theme::TEXT_MUTED),
+                                    .color(theme::text_muted()),
                             );
                         });
 
@@ -3271,7 +3271,7 @@ impl ControlsView {
                                         egui::Button::new(
                                             RichText::new("+ Bind")
                                                 .font(theme::font_semibold(11.5))
-                                                .color(theme::ACCENT_PINK),
+                                                .color(theme::accent_pink()),
                                         )
                                         .fill(BadgeTone::Pink.fill())
                                         .stroke(Stroke::new(1.0, BadgeTone::Pink.border()))
@@ -3307,7 +3307,7 @@ impl ControlsView {
                                         } else {
                                             k.clone()
                                         };
-                                        if widgets::keycap_chip(ui, &lbl, Some(theme::ACCENT_TEAL))
+                                        if widgets::keycap_chip(ui, &lbl, Some(theme::accent_teal()))
                                             .on_hover_text(if can_edit_live {
                                                 "Click to remove this key from the slot"
                                             } else {
@@ -3343,12 +3343,12 @@ impl ControlsView {
                                         egui::Button::new(
                                             RichText::new(&disp)
                                                 .font(theme::font_mono(12.0))
-                                                .color(theme::ACCENT_TEAL),
+                                                .color(theme::accent_teal()),
                                         )
-                                        .fill(theme::with_alpha(theme::ACCENT_TEAL, 30))
+                                        .fill(theme::with_alpha(theme::accent_teal(), 30))
                                         .stroke(Stroke::new(
                                             1.0,
-                                            theme::with_alpha(theme::ACCENT_TEAL, 120),
+                                            theme::with_alpha(theme::accent_teal(), 120),
                                         ))
                                         .corner_radius(CornerRadius::same(6))
                                         .min_size(Vec2::new(82.0, 26.0)),
@@ -3410,7 +3410,7 @@ impl ControlsView {
         }
 
         // Card 1: 4 per-console settings.ini `ds_*` keys
-        widgets::accent_card(ui, theme::ACCENT_TEAL, |ui| {
+        widgets::accent_card(ui, theme::accent_teal(), |ui| {
             ui.set_min_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
                 let tier_badge = format!("settings.ini · {}", state.console_tier.display_name());
@@ -3485,12 +3485,12 @@ impl ControlsView {
                             ui.label(
                                 RichText::new(label)
                                     .font(theme::font_semibold(12.5))
-                                    .color(theme::TEXT_PRIMARY),
+                                    .color(theme::text_primary()),
                             );
                             ui.label(
                                 RichText::new(key)
                                     .font(theme::font_mono(10.5))
-                                    .color(theme::TEXT_MUTED),
+                                    .color(theme::text_muted()),
                             );
                             if is_dirty {
                                 widgets::pill_badge(ui, "EDITED", BadgeTone::Gold);
@@ -3499,7 +3499,7 @@ impl ControlsView {
                         ui.label(
                             RichText::new(about)
                                 .font(theme::font_body(11.5))
-                                .color(theme::TEXT_MUTED),
+                                .color(theme::text_muted()),
                         );
                     });
 
@@ -3534,7 +3534,7 @@ impl ControlsView {
         ui.add_space(10.0);
 
         // Card 2: Direct-Launch LARP_* DualSense, Prompts, Mouse & Menu Env Overrides
-        widgets::accent_card(ui, theme::ACCENT_PINK, |ui| {
+        widgets::accent_card(ui, theme::accent_pink(), |ui| {
             ui.set_min_width(ui.available_width());
             widgets::section_header(
                 ui,
@@ -3552,8 +3552,8 @@ impl ControlsView {
                 .map(|s| s.as_str())
                 .unwrap_or("");
             Frame::new()
-                .fill(theme::BG_SURFACE_2)
-                .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                .fill(theme::bg_surface_2())
+                .stroke(Stroke::new(1.0, theme::border_subtle()))
                 .corner_radius(CornerRadius::same(9))
                 .inner_margin(Margin::same(12))
                 .show(ui, |ui| {
@@ -3562,12 +3562,12 @@ impl ControlsView {
                         ui.label(
                             RichText::new("DualSense Lightbar Color")
                                 .font(theme::font_semibold(13.0))
-                                .color(theme::TEXT_PRIMARY),
+                                .color(theme::text_primary()),
                         );
                         ui.label(
                             RichText::new("LARP_DS_LIGHTBAR")
                                 .font(theme::font_mono(10.5))
-                                .color(theme::TEXT_MUTED),
+                                .color(theme::text_muted()),
                         );
                         if !cur_lightbar.is_empty() {
                             widgets::pill_badge(ui, &cur_lightbar, BadgeTone::Pink);
@@ -3600,9 +3600,9 @@ impl ControlsView {
                                 rect,
                                 CornerRadius::same(8),
                                 if selected {
-                                    theme::with_alpha(theme::ACCENT_PINK, 45)
+                                    theme::with_alpha(theme::accent_pink(), 45)
                                 } else {
-                                    theme::BG_SURFACE_1
+                                    theme::bg_surface_1()
                                 },
                             );
                             p.rect_stroke(
@@ -3611,9 +3611,9 @@ impl ControlsView {
                                 Stroke::new(
                                     if selected { 1.4 } else { 1.0 },
                                     if selected {
-                                        theme::ACCENT_PINK
+                                        theme::accent_pink()
                                     } else {
-                                        theme::BORDER_STRONG
+                                        theme::border_strong()
                                     },
                                 ),
                                 StrokeKind::Inside,
@@ -3636,9 +3636,9 @@ impl ControlsView {
                                 lbl,
                                 theme::font_semibold(11.5),
                                 if selected {
-                                    theme::TEXT_PRIMARY
+                                    theme::text_primary()
                                 } else {
-                                    theme::TEXT_SECONDARY
+                                    theme::text_secondary()
                                 },
                             );
                         }
@@ -3655,7 +3655,7 @@ impl ControlsView {
                             ui.painter().rect_stroke(
                                 r,
                                 CornerRadius::same(5),
-                                Stroke::new(1.0, theme::TEXT_PRIMARY),
+                                Stroke::new(1.0, theme::text_primary()),
                                 StrokeKind::Inside,
                             );
                         }
@@ -3782,12 +3782,12 @@ impl ControlsView {
                             ui.label(
                                 RichText::new(label)
                                     .font(theme::font_semibold(12.0))
-                                    .color(theme::TEXT_PRIMARY),
+                                    .color(theme::text_primary()),
                             );
                             ui.label(
                                 RichText::new(env_key)
                                     .font(theme::font_mono(10.5))
-                                    .color(theme::TEXT_MUTED),
+                                    .color(theme::text_muted()),
                             );
                             if is_dirty {
                                 widgets::pill_badge(ui, "EDITED", BadgeTone::Gold);
@@ -3796,7 +3796,7 @@ impl ControlsView {
                         ui.label(
                             RichText::new(about)
                                 .font(theme::font_body(11.0))
-                                .color(theme::TEXT_MUTED),
+                                .color(theme::text_muted()),
                         );
                     });
 
@@ -3847,12 +3847,12 @@ impl ControlsView {
                     ui.label(
                         RichText::new(label)
                             .font(theme::font_semibold(12.0))
-                            .color(theme::TEXT_PRIMARY),
+                            .color(theme::text_primary()),
                     );
                     ui.label(
                         RichText::new(env_key)
                             .font(theme::font_mono(10.5))
-                            .color(theme::TEXT_MUTED),
+                            .color(theme::text_muted()),
                     );
                     if is_dirty {
                         widgets::pill_badge(ui, "EDITED", BadgeTone::Gold);
@@ -3947,11 +3947,11 @@ impl ControlsView {
         widgets::accent_card(
             ui,
             if snap.conflicts.error_count > 0 {
-                theme::ACCENT_CRIMSON
+                theme::accent_crimson()
             } else if snap.conflicts.warning_count > 0 {
-                theme::ACCENT_GOLD
+                theme::accent_gold()
             } else {
-                theme::ACCENT_MINT
+                theme::accent_mint()
             },
             |ui| {
                 ui.set_min_width(ui.available_width());
@@ -4018,7 +4018,7 @@ impl ControlsView {
                     ui.label(
                         RichText::new("No conflict items in this severity filter.")
                             .font(theme::font_body(12.0))
-                            .color(theme::ACCENT_MINT),
+                            .color(theme::accent_mint()),
                     );
                 } else {
                     for item in items.iter().take(40) {
@@ -4045,13 +4045,13 @@ impl ControlsView {
                                         ui.label(
                                             RichText::new(&item.context)
                                                 .font(theme::font_mono(11.0))
-                                                .color(theme::TEXT_MUTED),
+                                                .color(theme::text_muted()),
                                         );
                                     }
                                     ui.label(
                                         RichText::new(&item.message)
                                             .font(theme::font_body(12.0))
-                                            .color(theme::TEXT_PRIMARY),
+                                            .color(theme::text_primary()),
                                     );
                                 });
                                 if !item.sources.is_empty() {
@@ -4073,7 +4073,7 @@ impl ControlsView {
                                     ui.label(
                                         RichText::new(format!("Tip: {sug}"))
                                             .font(theme::font_body(11.0))
-                                            .color(theme::TEXT_SECONDARY),
+                                            .color(theme::text_secondary()),
                                     );
                                 }
                             });
@@ -4125,7 +4125,7 @@ impl ControlsView {
                 ui.label(
                     RichText::new("Reload ASI Plugins Key (reload_key)")
                         .font(theme::font_semibold(12.5))
-                        .color(theme::TEXT_PRIMARY),
+                        .color(theme::text_primary()),
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let lbl = vk_decimal_label(eff_reload);
@@ -4135,10 +4135,10 @@ impl ControlsView {
                             egui::Button::new(
                                 RichText::new(&lbl)
                                     .font(theme::font_mono(12.0))
-                                    .color(theme::ACCENT_TEAL),
+                                    .color(theme::accent_teal()),
                             )
-                            .fill(theme::with_alpha(theme::ACCENT_TEAL, 30))
-                            .stroke(Stroke::new(1.0, theme::with_alpha(theme::ACCENT_TEAL, 120)))
+                            .fill(theme::with_alpha(theme::accent_teal(), 30))
+                            .stroke(Stroke::new(1.0, theme::with_alpha(theme::accent_teal(), 120)))
                             .corner_radius(CornerRadius::same(6)),
                         )
                         .clicked()
@@ -4171,7 +4171,7 @@ impl ControlsView {
                 ui.label(
                     RichText::new("Optional Console Toggle Key (console_key)")
                         .font(theme::font_semibold(12.5))
-                        .color(theme::TEXT_PRIMARY),
+                        .color(theme::text_primary()),
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let lbl = eff_console
@@ -4183,10 +4183,10 @@ impl ControlsView {
                             egui::Button::new(
                                 RichText::new(&lbl)
                                     .font(theme::font_mono(12.0))
-                                    .color(theme::TEXT_PRIMARY),
+                                    .color(theme::text_primary()),
                             )
-                            .fill(theme::BG_SURFACE_2)
-                            .stroke(Stroke::new(1.0, theme::BORDER_STRONG))
+                            .fill(theme::bg_surface_2())
+                            .stroke(Stroke::new(1.0, theme::border_strong()))
                             .corner_radius(CornerRadius::same(6)),
                         )
                         .clicked()
@@ -4243,12 +4243,12 @@ impl ControlsView {
                     ui.label(
                         RichText::new(label)
                             .font(theme::font_semibold(12.0))
-                            .color(theme::TEXT_PRIMARY),
+                            .color(theme::text_primary()),
                     );
                     ui.label(
                         RichText::new(key)
                             .font(theme::font_mono(10.5))
-                            .color(theme::TEXT_MUTED),
+                            .color(theme::text_muted()),
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ui
@@ -4257,12 +4257,12 @@ impl ControlsView {
                                 egui::Button::new(
                                     RichText::new(&lbl)
                                         .font(theme::font_mono(12.0))
-                                        .color(theme::ACCENT_TEAL),
+                                        .color(theme::accent_teal()),
                                 )
-                                .fill(theme::with_alpha(theme::ACCENT_TEAL, 30))
+                                .fill(theme::with_alpha(theme::accent_teal(), 30))
                                 .stroke(Stroke::new(
                                     1.0,
-                                    theme::with_alpha(theme::ACCENT_TEAL, 120),
+                                    theme::with_alpha(theme::accent_teal(), 120),
                                 ))
                                 .corner_radius(CornerRadius::same(6)),
                             )
@@ -4309,12 +4309,12 @@ impl ControlsView {
                     ui.label(
                         RichText::new(label)
                             .font(theme::font_semibold(12.0))
-                            .color(theme::TEXT_PRIMARY),
+                            .color(theme::text_primary()),
                     );
                     ui.label(
                         RichText::new(key)
                             .font(theme::font_mono(10.5))
-                            .color(theme::TEXT_MUTED),
+                            .color(theme::text_muted()),
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ui
@@ -4323,7 +4323,7 @@ impl ControlsView {
                                 egui::Button::new(
                                     RichText::new("Capture Pad")
                                         .font(theme::font_semibold(11.5))
-                                        .color(theme::ACCENT_PINK),
+                                        .color(theme::accent_pink()),
                                 )
                                 .fill(BadgeTone::Pink.fill())
                                 .stroke(Stroke::new(1.0, BadgeTone::Pink.border()))
@@ -4411,7 +4411,7 @@ impl ControlsView {
                 ui.label(
                     RichText::new("Pad Combo Hold Window (pad_combo_window)")
                         .font(theme::font_semibold(12.0))
-                        .color(theme::TEXT_PRIMARY),
+                        .color(theme::text_primary()),
                 );
                 ui.add_enabled_ui(closed_editable, |ui| {
                     if ui
@@ -4493,7 +4493,7 @@ impl ControlsView {
                         ui.label(
                             RichText::new(k)
                                 .font(theme::font_mono(12.0))
-                                .color(theme::TEXT_PRIMARY),
+                                .color(theme::text_primary()),
                         );
                         if k == "menu_key" {
                             widgets::pill_badge(ui, "Cannot be none", BadgeTone::Gold);
@@ -4505,12 +4505,12 @@ impl ControlsView {
                                     egui::Button::new(
                                         RichText::new(&cur)
                                             .font(theme::font_mono(11.5))
-                                            .color(theme::ACCENT_TEAL),
+                                            .color(theme::accent_teal()),
                                     )
-                                    .fill(theme::with_alpha(theme::ACCENT_TEAL, 26))
+                                    .fill(theme::with_alpha(theme::accent_teal(), 26))
                                     .stroke(Stroke::new(
                                         1.0,
-                                        theme::with_alpha(theme::ACCENT_TEAL, 110),
+                                        theme::with_alpha(theme::accent_teal(), 110),
                                     ))
                                     .corner_radius(CornerRadius::same(6))
                                     .min_size(Vec2::new(88.0, 24.0)),
@@ -4558,7 +4558,7 @@ impl ControlsView {
                         ui.label(
                             RichText::new(k)
                                 .font(theme::font_mono(12.0))
-                                .color(theme::TEXT_PRIMARY),
+                                .color(theme::text_primary()),
                         );
                         if cur.eq_ignore_ascii_case("RB+Right") && k != "menu_pad" {
                             widgets::pill_badge(ui, "Menu Combo Clash", BadgeTone::Gold);
@@ -4570,12 +4570,12 @@ impl ControlsView {
                                     egui::Button::new(
                                         RichText::new(&cur)
                                             .font(theme::font_mono(11.5))
-                                            .color(theme::ACCENT_VIOLET),
+                                            .color(theme::accent_violet()),
                                     )
-                                    .fill(theme::with_alpha(theme::ACCENT_VIOLET, 30))
+                                    .fill(theme::with_alpha(theme::accent_violet(), 30))
                                     .stroke(Stroke::new(
                                         1.0,
-                                        theme::with_alpha(theme::ACCENT_VIOLET, 120),
+                                        theme::with_alpha(theme::accent_violet(), 120),
                                     ))
                                     .corner_radius(CornerRadius::same(6))
                                     .min_size(Vec2::new(98.0, 24.0)),
@@ -4621,8 +4621,8 @@ impl ControlsView {
 
                 for (idx, m) in macros.iter_mut().enumerate() {
                     Frame::new()
-                        .fill(theme::BG_SURFACE_2)
-                        .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                        .fill(theme::bg_surface_2())
+                        .stroke(Stroke::new(1.0, theme::border_subtle()))
                         .corner_radius(CornerRadius::same(7))
                         .inner_margin(Margin::symmetric(8, 6))
                         .show(ui, |ui| {
@@ -4630,7 +4630,7 @@ impl ControlsView {
                                 ui.label(
                                     RichText::new(format!("keybind.{}", m.index))
                                         .font(theme::font_mono(11.0))
-                                        .color(theme::TEXT_MUTED),
+                                        .color(theme::text_muted()),
                                 );
                                 if ui
                                     .add_enabled(
@@ -4638,7 +4638,7 @@ impl ControlsView {
                                         egui::Button::new(
                                             RichText::new(&m.key_chord)
                                                 .font(theme::font_mono(11.5))
-                                                .color(theme::ACCENT_PINK),
+                                                .color(theme::accent_pink()),
                                         )
                                         .fill(BadgeTone::Pink.fill())
                                         .stroke(Stroke::new(1.0, BadgeTone::Pink.border()))
@@ -4670,7 +4670,7 @@ impl ControlsView {
                                         egui::Button::new(
                                             RichText::new(&m.pad_combo)
                                                 .font(theme::font_mono(11.5))
-                                                .color(theme::ACCENT_VIOLET),
+                                                .color(theme::accent_violet()),
                                         )
                                         .fill(BadgeTone::Violet.fill())
                                         .stroke(Stroke::new(1.0, BadgeTone::Violet.border()))
@@ -4805,7 +4805,7 @@ impl ControlsView {
                 ui.label(
                     RichText::new("WardrobeStudio [Shop]")
                         .font(theme::font_semibold(12.5))
-                        .color(theme::ACCENT_PINK),
+                        .color(theme::accent_pink()),
                 );
                 widgets::pill_badge(ui, &ws.path, BadgeTone::Neutral);
                 widgets::pill_badge(ui, "Game Closed Only", BadgeTone::Gold);
@@ -4836,12 +4836,12 @@ impl ControlsView {
                     ui.label(
                         RichText::new(label)
                             .font(theme::font_body(12.0))
-                            .color(theme::TEXT_PRIMARY),
+                            .color(theme::text_primary()),
                     );
                     ui.label(
                         RichText::new(key)
                             .font(theme::font_mono(10.5))
-                            .color(theme::TEXT_MUTED),
+                            .color(theme::text_muted()),
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if widgets::toggle_switch(ui, &mut on, closed_editable).changed() {
@@ -4867,7 +4867,7 @@ impl ControlsView {
                 ui.label(
                     RichText::new("TrueKeys Arrow Navigation (truekeys_arrows)")
                         .font(theme::font_body(12.0))
-                        .color(theme::TEXT_PRIMARY),
+                        .color(theme::text_primary()),
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let mut sel = cur_arrows;
@@ -4915,7 +4915,7 @@ impl ControlsView {
                 ui.label(
                     RichText::new("NoFilter Compare Toggle (compare_key)")
                         .font(theme::font_semibold(12.5))
-                        .color(theme::TEXT_PRIMARY),
+                        .color(theme::text_primary()),
                 );
                 widgets::pill_badge(ui, &nf.path, BadgeTone::Neutral);
                 if nf.hot_reload_enabled {
@@ -4935,10 +4935,10 @@ impl ControlsView {
                             egui::Button::new(
                                 RichText::new(&disp)
                                     .font(theme::font_mono(12.0))
-                                    .color(theme::ACCENT_TEAL),
+                                    .color(theme::accent_teal()),
                             )
-                            .fill(theme::with_alpha(theme::ACCENT_TEAL, 30))
-                            .stroke(Stroke::new(1.0, theme::with_alpha(theme::ACCENT_TEAL, 120)))
+                            .fill(theme::with_alpha(theme::accent_teal(), 30))
+                            .stroke(Stroke::new(1.0, theme::with_alpha(theme::accent_teal(), 120)))
                             .corner_radius(CornerRadius::same(6)),
                         )
                         .clicked()
@@ -4974,7 +4974,7 @@ impl ControlsView {
                 ui.label(
                     RichText::new("VISE Hide Windows Cursor (hide_cursor)")
                         .font(theme::font_semibold(12.5))
-                        .color(theme::TEXT_PRIMARY),
+                        .color(theme::text_primary()),
                 );
                 widgets::pill_badge(ui, &vs.path, BadgeTone::Neutral);
                 widgets::pill_badge(ui, "Restart Required", BadgeTone::Gold);
@@ -5019,12 +5019,12 @@ impl ControlsView {
                     ui.label(
                         RichText::new(&ro.source)
                             .font(theme::font_semibold(12.0))
-                            .color(theme::TEXT_PRIMARY),
+                            .color(theme::text_primary()),
                     );
                     ui.label(
                         RichText::new(&ro.description)
                             .font(theme::font_body(12.0))
-                            .color(theme::TEXT_SECONDARY),
+                            .color(theme::text_secondary()),
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         widgets::pill_badge(
@@ -5039,7 +5039,7 @@ impl ControlsView {
                         ui.label(
                             RichText::new(&ro.file)
                                 .font(theme::font_mono(10.5))
-                                .color(theme::TEXT_MUTED),
+                                .color(theme::text_muted()),
                         );
                     });
                 });
@@ -5087,8 +5087,8 @@ impl ControlsView {
             .interactable(true)
             .show(ctx, |ui| {
                 Frame::new()
-                    .fill(theme::BG_SURFACE_1)
-                    .stroke(Stroke::new(1.2, theme::BORDER_PINK_GLOW))
+                    .fill(theme::bg_surface_1())
+                    .stroke(Stroke::new(1.2, theme::border_pink_glow()))
                     .corner_radius(CornerRadius::same(theme::RADIUS_LG))
                     .inner_margin(Margin::same(20))
                     .show(ui, |ui| {
@@ -5096,13 +5096,13 @@ impl ControlsView {
                         ui.label(
                             RichText::new(title)
                                 .font(theme::font_display(16.0))
-                                .color(theme::TEXT_PRIMARY),
+                                .color(theme::text_primary()),
                         );
                         ui.add_space(6.0);
                         ui.label(
                             RichText::new(desc)
                                 .font(theme::font_body(12.5))
-                                .color(theme::TEXT_SECONDARY),
+                                .color(theme::text_secondary()),
                         );
                         ui.add_space(14.0);
                         ui.horizontal(|ui| {
@@ -5482,7 +5482,7 @@ fn parse_lightbar_color(val: &str) -> Option<Color32> {
         "blue" => Some(Color32::from_rgb(0x25, 0x63, 0xEB)),
         "red" => Some(Color32::from_rgb(0xEF, 0x44, 0x44)),
         "amber" | "orange" => Some(Color32::from_rgb(0xF5, 0x9E, 0x0B)),
-        "magenta" | "pink" => Some(theme::ACCENT_PINK),
+        "magenta" | "pink" => Some(theme::accent_pink()),
         "white" => Some(Color32::from_rgb(0xF4, 0xF4, 0xFA)),
         _ => {
             let hex = t.strip_prefix('#').unwrap_or(t);

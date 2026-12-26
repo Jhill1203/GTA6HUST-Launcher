@@ -1021,14 +1021,14 @@ impl GraphicsView {
                 ui.label(
                     RichText::new("Graphics Studio")
                         .font(theme::font_display(21.0))
-                        .color(theme::TEXT_PRIMARY),
+                        .color(theme::text_primary()),
                 );
                 ui.label(
                     RichText::new(
                         "Edits write settings.ini for next launch; badges show live in-game F10 apply behavior.",
                     )
                     .font(theme::font_body(12.0))
-                    .color(theme::TEXT_MUTED),
+                    .color(theme::text_muted()),
                 );
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1150,10 +1150,10 @@ impl GraphicsView {
                         egui::Button::new(
                             RichText::new("Reset Defaults")
                                 .font(theme::font_body(12.0))
-                                .color(theme::TEXT_SECONDARY),
+                                .color(theme::text_secondary()),
                         )
                         .fill(Color32::TRANSPARENT)
-                        .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                        .stroke(Stroke::new(1.0, theme::border_subtle()))
                         .corner_radius(CornerRadius::same(7)),
                     )
                     .clicked()
@@ -1166,7 +1166,7 @@ impl GraphicsView {
                     egui::Label::new(
                         RichText::new(format!("Target: {}", self.disk.settings_ini_path))
                             .font(theme::font_mono(11.0))
-                            .color(theme::TEXT_MUTED),
+                            .color(theme::text_muted()),
                     )
                     .truncate(),
                 )
@@ -1179,7 +1179,7 @@ impl GraphicsView {
                 ui.label(
                     RichText::new("F10 timing:")
                         .font(theme::font_body(11.0))
-                        .color(theme::TEXT_MUTED),
+                        .color(theme::text_muted()),
                 );
                 widgets::pill_badge(ui, "Live in F10", BadgeTone::Teal);
                 widgets::pill_badge(ui, "Reset Pipeline", BadgeTone::Violet);
@@ -1210,19 +1210,19 @@ impl GraphicsView {
                     format!("{} ({})", tab.label(), count)
                 };
                 let fill = if is_active {
-                    theme::with_alpha(theme::ACCENT_PINK, 48)
+                    theme::with_alpha(theme::accent_pink(), 48)
                 } else {
-                    theme::BG_SURFACE_1
+                    theme::bg_surface_1()
                 };
                 let stroke = if is_active {
-                    Stroke::new(1.2, theme::ACCENT_PINK)
+                    Stroke::new(1.2, theme::accent_pink())
                 } else {
-                    Stroke::new(1.0, theme::BORDER_SUBTLE)
+                    Stroke::new(1.0, theme::border_subtle())
                 };
                 let text_col = if is_active {
-                    theme::TEXT_PRIMARY
+                    theme::text_primary()
                 } else {
-                    theme::TEXT_SECONDARY
+                    theme::text_secondary()
                 };
                 let btn = egui::Button::new(
                     RichText::new(label)
@@ -1256,11 +1256,11 @@ impl GraphicsView {
         let is_custom_active = !is_builtin_active;
 
         let active_accent = match effective_active {
-            BUILTIN_SERIES_S_ID => theme::ACCENT_GOLD,
-            BUILTIN_SERIES_X_ID => theme::ACCENT_TEAL,
-            BUILTIN_PS5_ID => theme::ACCENT_VIOLET,
-            BUILTIN_PS5_PRO_ID => theme::ACCENT_PINK,
-            _ => theme::ACCENT_CORAL,
+            BUILTIN_SERIES_S_ID => theme::accent_gold(),
+            BUILTIN_SERIES_X_ID => theme::accent_teal(),
+            BUILTIN_PS5_ID => theme::accent_violet(),
+            BUILTIN_PS5_PRO_ID => theme::accent_pink(),
+            _ => theme::accent_coral(),
         };
 
         let user_presets: Vec<PresetListEntry> = self
@@ -1298,7 +1298,7 @@ impl GraphicsView {
                 ui.label(
                     RichText::new("Preset")
                         .font(theme::font_semibold(12.0))
-                        .color(theme::TEXT_SECONDARY),
+                        .color(theme::text_secondary()),
                 );
 
                 let hw_pills: &[(&str, &str, BadgeTone, &str)] = &[
@@ -1333,17 +1333,17 @@ impl GraphicsView {
                     let fill = if selected {
                         theme::with_alpha(tone.accent(), 52)
                     } else {
-                        theme::BG_SURFACE_2
+                        theme::bg_surface_2()
                     };
                     let stroke = if selected {
                         Stroke::new(1.3, tone.accent())
                     } else {
-                        Stroke::new(1.0, theme::BORDER_SUBTLE)
+                        Stroke::new(1.0, theme::border_subtle())
                     };
                     let txt_col = if selected {
-                        theme::TEXT_PRIMARY
+                        theme::text_primary()
                     } else {
-                        theme::TEXT_SECONDARY
+                        theme::text_secondary()
                     };
                     let btn = egui::Button::new(
                         RichText::new(if selected {
@@ -1375,22 +1375,22 @@ impl GraphicsView {
                     "Custom".to_string()
                 };
                 let custom_fill = if is_custom_active {
-                    theme::with_alpha(theme::ACCENT_CORAL, 50)
+                    theme::with_alpha(theme::accent_coral(), 50)
                 } else {
-                    theme::BG_SURFACE_2
+                    theme::bg_surface_2()
                 };
                 let custom_stroke = if is_custom_active {
-                    Stroke::new(1.3, theme::ACCENT_CORAL)
+                    Stroke::new(1.3, theme::accent_coral())
                 } else {
-                    Stroke::new(1.0, theme::BORDER_SUBTLE)
+                    Stroke::new(1.0, theme::border_subtle())
                 };
                 let custom_btn = egui::Button::new(
                     RichText::new(custom_lbl)
                         .font(theme::font_semibold(12.0))
                         .color(if is_custom_active {
-                            theme::TEXT_PRIMARY
+                            theme::text_primary()
                         } else {
-                            theme::TEXT_SECONDARY
+                            theme::text_secondary()
                         }),
                 )
                 .fill(custom_fill)
@@ -1432,7 +1432,7 @@ impl GraphicsView {
                                 egui::Button::new(
                                     RichText::new("Delete")
                                         .font(theme::font_semibold(11.5))
-                                        .color(theme::ACCENT_CRIMSON),
+                                        .color(theme::accent_crimson()),
                                 )
                                 .fill(BadgeTone::Crimson.fill())
                                 .stroke(Stroke::new(1.0, BadgeTone::Crimson.border()))
@@ -1450,7 +1450,7 @@ impl GraphicsView {
                                 egui::Button::new(
                                     RichText::new("Update")
                                         .font(theme::font_semibold(11.5))
-                                        .color(theme::ACCENT_GOLD),
+                                        .color(theme::accent_gold()),
                                 )
                                 .fill(BadgeTone::Gold.fill())
                                 .stroke(Stroke::new(1.0, BadgeTone::Gold.border()))
@@ -1470,10 +1470,10 @@ impl GraphicsView {
                             egui::Button::new(
                                 RichText::new("Save New...")
                                     .font(theme::font_semibold(11.5))
-                                    .color(theme::TEXT_PRIMARY),
+                                    .color(theme::text_primary()),
                             )
-                            .fill(theme::BG_SURFACE_2)
-                            .stroke(Stroke::new(1.0, theme::BORDER_STRONG))
+                            .fill(theme::bg_surface_2())
+                            .stroke(Stroke::new(1.0, theme::border_strong()))
                             .corner_radius(CornerRadius::same(7)),
                         )
                         .clicked()
@@ -1489,7 +1489,7 @@ impl GraphicsView {
                             egui::Button::new(
                                 RichText::new("Load")
                                     .font(theme::font_semibold(11.5))
-                                    .color(theme::ACCENT_TEAL),
+                                    .color(theme::accent_teal()),
                             )
                             .fill(BadgeTone::Teal.fill())
                             .stroke(Stroke::new(1.0, BadgeTone::Teal.border()))
@@ -1543,7 +1543,7 @@ impl GraphicsView {
                             egui::Label::new(
                                 RichText::new(&active_tagline)
                                     .font(theme::font_body(11.5))
-                                    .color(theme::TEXT_MUTED),
+                                    .color(theme::text_muted()),
                             )
                             .truncate(),
                         )
@@ -1680,10 +1680,10 @@ impl GraphicsView {
                 let border = if *present {
                     BadgeTone::Mint.border()
                 } else {
-                    theme::BORDER_SUBTLE
+                    theme::border_subtle()
                 };
                 Frame::new()
-                    .fill(theme::BG_SURFACE_1)
+                    .fill(theme::bg_surface_1())
                     .stroke(Stroke::new(1.0, border))
                     .corner_radius(CornerRadius::same(8))
                     .inner_margin(Margin::symmetric(10, 8))
@@ -1693,14 +1693,14 @@ impl GraphicsView {
                             ui.label(
                                 RichText::new(*title)
                                     .font(theme::font_semibold(11.5))
-                                    .color(theme::TEXT_PRIMARY),
+                                    .color(theme::text_primary()),
                             );
                         });
                         ui.horizontal(|ui| {
                             ui.label(
                                 RichText::new(*dll)
                                     .font(theme::font_mono(10.0))
-                                    .color(theme::TEXT_MUTED),
+                                    .color(theme::text_muted()),
                             );
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
@@ -1785,9 +1785,9 @@ impl GraphicsView {
             widgets::accent_card(
                 &mut cols[0],
                 if dlss_dirty {
-                    theme::ACCENT_GOLD
+                    theme::accent_gold()
                 } else {
-                    theme::ACCENT_VIOLET
+                    theme::accent_violet()
                 },
                 |ui| {
                     ui.set_min_width(ui.available_width());
@@ -1795,7 +1795,7 @@ impl GraphicsView {
                         ui.label(
                             RichText::new("DLSS SR Model Preset")
                                 .font(theme::font_semibold(12.5))
-                                .color(theme::TEXT_PRIMARY),
+                                .color(theme::text_primary()),
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             widgets::pill_badge(ui, "dlss-preset.txt", BadgeTone::Violet);
@@ -1804,7 +1804,7 @@ impl GraphicsView {
                     ui.label(
                         RichText::new("Auto (\"a\") omits LARP_DLSS_PRESET -> K for DLAA-Bal, M for Perf, L for UPerf.")
                             .font(theme::font_body(11.0))
-                            .color(theme::TEXT_MUTED),
+                            .color(theme::text_muted()),
                     );
                     let cur_lbl = DLSS_PRESET_LABELS
                         .iter()
@@ -1834,9 +1834,9 @@ impl GraphicsView {
             widgets::accent_card(
                 &mut cols[1],
                 if rr_dirty {
-                    theme::ACCENT_GOLD
+                    theme::accent_gold()
                 } else {
-                    theme::ACCENT_VIOLET
+                    theme::accent_violet()
                 },
                 |ui| {
                     ui.set_min_width(ui.available_width());
@@ -1844,7 +1844,7 @@ impl GraphicsView {
                         ui.label(
                             RichText::new("RR Denoiser Model Preset")
                                 .font(theme::font_semibold(12.5))
-                                .color(theme::TEXT_PRIMARY),
+                                .color(theme::text_primary()),
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             widgets::pill_badge(ui, "rr-preset.txt", BadgeTone::Violet);
@@ -1853,7 +1853,7 @@ impl GraphicsView {
                     ui.label(
                         RichText::new("Auto (\"a\") omits LARP_DLSS_RR_PRESET so engine selects Preset F cleanly.")
                             .font(theme::font_body(11.0))
-                            .color(theme::TEXT_MUTED),
+                            .color(theme::text_muted()),
                     );
                     let cur_lbl = RR_PRESET_LABELS
                         .iter()
@@ -1879,13 +1879,13 @@ impl GraphicsView {
             );
 
             // rays.txt parity indicator
-            widgets::accent_card(&mut cols[2], theme::ACCENT_PINK, |ui| {
+            widgets::accent_card(&mut cols[2], theme::accent_pink(), |ui| {
                 ui.set_min_width(ui.available_width());
                 ui.horizontal(|ui| {
                     ui.label(
                         RichText::new("PLAY.cmd RR Parity")
                             .font(theme::font_semibold(12.5))
-                            .color(theme::TEXT_PRIMARY),
+                            .color(theme::text_primary()),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         widgets::pill_badge(
@@ -1902,7 +1902,7 @@ impl GraphicsView {
                 ui.label(
                     RichText::new("Auto-synced with active console Ray Reconstruction. Launcher omits LARP_RR by default.")
                         .font(theme::font_body(11.0))
-                        .color(theme::TEXT_MUTED),
+                        .color(theme::text_muted()),
                 );
                 ui.horizontal(|ui| {
                     widgets::pill_badge(
@@ -2116,21 +2116,21 @@ impl GraphicsView {
         } else if modified {
             BadgeTone::Teal.border()
         } else {
-            theme::BORDER_SUBTLE
+            theme::border_subtle()
         };
 
         let left_accent = if dirty {
-            Some(theme::ACCENT_GOLD)
+            Some(theme::accent_gold())
         } else if modified {
-            Some(theme::ACCENT_TEAL)
+            Some(theme::accent_teal())
         } else if setting.key == "reflection_quality" {
-            Some(theme::ACCENT_CRIMSON)
+            Some(theme::accent_crimson())
         } else {
             None
         };
 
         let resp = Frame::new()
-            .fill(theme::BG_SURFACE_1)
+            .fill(theme::bg_surface_1())
             .stroke(Stroke::new(1.0, border_col))
             .corner_radius(CornerRadius::same(9))
             .inner_margin(Margin::symmetric(14, 10))
@@ -2150,15 +2150,15 @@ impl GraphicsView {
                                     RichText::new(&setting.label)
                                         .font(theme::font_semibold(13.5))
                                         .color(if guard_disabled {
-                                            theme::TEXT_MUTED
+                                            theme::text_muted()
                                         } else {
-                                            theme::TEXT_PRIMARY
+                                            theme::text_primary()
                                         }),
                                 );
                                 ui.label(
                                     RichText::new(&setting.key)
                                         .font(theme::font_mono(11.0))
-                                        .color(theme::TEXT_MUTED),
+                                        .color(theme::text_muted()),
                                 );
                                 let (w_lbl, w_tone) = match setting.when {
                                     ApplyWhen::Now => ("Live in F10", BadgeTone::Teal),
@@ -2202,7 +2202,7 @@ impl GraphicsView {
                                 ui.label(
                                     RichText::new(&setting.about)
                                         .font(theme::font_body(12.0))
-                                        .color(theme::TEXT_SECONDARY),
+                                        .color(theme::text_secondary()),
                                 );
                             }
 
@@ -2251,10 +2251,10 @@ impl GraphicsView {
                                     egui::Button::new(
                                         RichText::new("Reset")
                                             .font(theme::font_body(11.0))
-                                            .color(theme::TEXT_MUTED),
+                                            .color(theme::text_muted()),
                                     )
-                                    .fill(theme::BG_SURFACE_2)
-                                    .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                                    .fill(theme::bg_surface_2())
+                                    .stroke(Stroke::new(1.0, theme::border_subtle()))
                                     .corner_radius(CornerRadius::same(6)),
                                 )
                                 .on_hover_text(tip)
@@ -2340,20 +2340,20 @@ impl GraphicsView {
                             RichText::new(&mode_lbl)
                                 .font(theme::font_semibold(11.5))
                                 .color(if is_default {
-                                    theme::TEXT_SECONDARY
+                                    theme::text_secondary()
                                 } else {
-                                    theme::ACCENT_TEAL
+                                    theme::accent_teal()
                                 }),
                         )
                         .fill(if is_default {
-                            theme::BG_SURFACE_2
+                            theme::bg_surface_2()
                         } else {
                             BadgeTone::Teal.fill()
                         })
                         .stroke(Stroke::new(
                             1.0,
                             if is_default {
-                                theme::BORDER_STRONG
+                                theme::border_strong()
                             } else {
                                 BadgeTone::Teal.border()
                             },
@@ -2387,7 +2387,7 @@ impl GraphicsView {
                     ui.label(
                         RichText::new(&readout)
                             .font(theme::font_mono(11.5))
-                            .color(theme::TEXT_PRIMARY),
+                            .color(theme::text_primary()),
                     );
                     if ui
                         .add_enabled(
@@ -2413,7 +2413,7 @@ impl GraphicsView {
                     ui.label(
                         RichText::new(&readout)
                             .font(theme::font_mono(11.5))
-                            .color(theme::TEXT_PRIMARY),
+                            .color(theme::text_primary()),
                     );
                 }
                 if let Some(v) = draw_mode_btn(ui) {
@@ -2554,7 +2554,7 @@ impl GraphicsView {
                 ui.label(
                     RichText::new("Engine Sections")
                         .font(theme::font_semibold(12.5))
-                        .color(theme::TEXT_PRIMARY),
+                        .color(theme::text_primary()),
                 );
                 if total_engine_modified > 0 {
                     widgets::pill_badge(
@@ -2590,22 +2590,22 @@ impl GraphicsView {
                     RichText::new(format!("All ({total_engine_count})"))
                         .font(theme::font_semibold(11.5))
                         .color(if all_active {
-                            theme::TEXT_PRIMARY
+                            theme::text_primary()
                         } else {
-                            theme::TEXT_SECONDARY
+                            theme::text_secondary()
                         }),
                 )
                 .fill(if all_active {
-                    theme::with_alpha(theme::ACCENT_PINK, 54)
+                    theme::with_alpha(theme::accent_pink(), 54)
                 } else {
-                    theme::BG_SURFACE_2
+                    theme::bg_surface_2()
                 })
                 .stroke(Stroke::new(
                     if all_active { 1.2 } else { 1.0 },
                     if all_active {
-                        theme::ACCENT_PINK
+                        theme::accent_pink()
                     } else {
-                        theme::BORDER_SUBTLE
+                        theme::border_subtle()
                     },
                 ))
                 .corner_radius(CornerRadius::same(14));
@@ -2644,25 +2644,25 @@ impl GraphicsView {
                         (
                             tone.fill(),
                             Stroke::new(1.3, tone.accent()),
-                            theme::TEXT_PRIMARY,
+                            theme::text_primary(),
                         )
                     } else if sec_dirty > 0 {
                         (
                             BadgeTone::Gold.fill(),
                             Stroke::new(1.0, BadgeTone::Gold.border()),
-                            theme::ACCENT_GOLD,
+                            theme::accent_gold(),
                         )
                     } else if sec_mod > 0 {
                         (
                             BadgeTone::Teal.fill(),
                             Stroke::new(1.0, BadgeTone::Teal.border()),
-                            theme::ACCENT_TEAL,
+                            theme::accent_teal(),
                         )
                     } else {
                         (
-                            theme::BG_SURFACE_2,
-                            Stroke::new(1.0, theme::BORDER_SUBTLE),
-                            theme::TEXT_SECONDARY,
+                            theme::bg_surface_2(),
+                            Stroke::new(1.0, theme::border_subtle()),
+                            theme::text_secondary(),
                         )
                     };
                     let btn = egui::Button::new(
@@ -2726,9 +2726,9 @@ impl GraphicsView {
                 || self.engine_section_filter == Some(sec)
                 || self.modified_only;
             let section_accent = if dirty_count > 0 {
-                theme::ACCENT_GOLD
+                theme::accent_gold()
             } else if custom_count > 0 {
-                theme::ACCENT_TEAL
+                theme::accent_teal()
             } else {
                 sec.accent_tone().accent()
             };
@@ -2741,7 +2741,7 @@ impl GraphicsView {
                         let btn = egui::Button::new(
                             RichText::new(format!("{arrow}  {}. {}", idx + 1, sec.title()))
                                 .font(theme::font_display(14.5))
-                                .color(theme::TEXT_PRIMARY),
+                                .color(theme::text_primary()),
                         )
                         .fill(Color32::TRANSPARENT)
                         .stroke(Stroke::NONE);
@@ -2774,7 +2774,7 @@ impl GraphicsView {
                 ui.label(
                     RichText::new(sec.subtitle())
                         .font(theme::font_body(11.5))
-                        .color(theme::TEXT_MUTED),
+                        .color(theme::text_muted()),
                 );
 
                 if header_clicked {
@@ -2849,7 +2849,7 @@ impl GraphicsView {
                 ui.label(
                     RichText::new("World & Grass LOD")
                         .font(theme::font_semibold(12.5))
-                        .color(theme::TEXT_PRIMARY),
+                        .color(theme::text_primary()),
                 );
                 widgets::pill_badge(
                     ui,
@@ -2859,7 +2859,7 @@ impl GraphicsView {
                 ui.label(
                     RichText::new("Scaled by Draw Distance Scale only when left at Default (engine).")
                         .font(theme::font_body(11.0))
-                        .color(theme::TEXT_MUTED),
+                        .color(theme::text_muted()),
                 );
             });
             ui.add_space(4.0);
@@ -2872,13 +2872,13 @@ impl GraphicsView {
                 ui.label(
                     RichText::new("Texture Mip / SLOD Tiers")
                         .font(theme::font_semibold(12.5))
-                        .color(theme::TEXT_PRIMARY),
+                        .color(theme::text_primary()),
                 );
                 widgets::pill_badge(ui, &format!("{} keys", tex_slod.len()), BadgeTone::Teal);
                 ui.label(
                     RichText::new("Near-to-far texture streaming distance multipliers.")
                         .font(theme::font_body(11.0))
-                        .color(theme::TEXT_MUTED),
+                        .color(theme::text_muted()),
                 );
             });
             ui.add_space(4.0);
@@ -2924,7 +2924,7 @@ impl GraphicsView {
                 ui.label(
                     RichText::new("D3D12 GPU Pipeline")
                         .font(theme::font_semibold(12.5))
-                        .color(theme::TEXT_PRIMARY),
+                        .color(theme::text_primary()),
                 );
                 widgets::pill_badge(
                     ui,
@@ -2942,8 +2942,8 @@ impl GraphicsView {
         if !legacy_no_reader.is_empty() {
             ui.add_space(6.0);
             Frame::new()
-                .fill(theme::BG_CANVAS)
-                .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                .fill(theme::bg_canvas())
+                .stroke(Stroke::new(1.0, theme::border_subtle()))
                 .corner_radius(CornerRadius::same(9))
                 .inner_margin(Margin::symmetric(12, 10))
                 .show(ui, |ui| {
@@ -2952,7 +2952,7 @@ impl GraphicsView {
                         ui.label(
                             RichText::new("Legacy Engine Keys (No Active Reader)")
                                 .font(theme::font_semibold(12.5))
-                                .color(theme::TEXT_SECONDARY),
+                                .color(theme::text_secondary()),
                         );
                         widgets::pill_badge(
                             ui,
@@ -2963,7 +2963,7 @@ impl GraphicsView {
                     ui.label(
                         RichText::new("Exposed for settings.ini completeness; no active runtime reader was found for these 4 keys in this Hustler build.")
                             .font(theme::font_body(11.0))
-                            .color(theme::TEXT_MUTED),
+                            .color(theme::text_muted()),
                     );
                     ui.add_space(6.0);
                     for s in &legacy_no_reader {
@@ -2996,10 +2996,10 @@ impl GraphicsView {
                     } else if modified {
                         BadgeTone::Teal.border()
                     } else {
-                        theme::BORDER_SUBTLE
+                        theme::border_subtle()
                     };
                     Frame::new()
-                        .fill(theme::BG_INPUT)
+                        .fill(theme::bg_input())
                         .stroke(Stroke::new(1.0, border))
                         .corner_radius(CornerRadius::same(8))
                         .inner_margin(Margin::symmetric(10, 7))
@@ -3011,13 +3011,13 @@ impl GraphicsView {
                                     ui.label(
                                         RichText::new(&s.label)
                                             .font(theme::font_semibold(12.0))
-                                            .color(theme::TEXT_PRIMARY),
+                                            .color(theme::text_primary()),
                                     )
                                     .on_hover_text(&s.about);
                                     ui.label(
                                         RichText::new(&s.key)
                                             .font(theme::font_mono(10.0))
-                                            .color(theme::TEXT_MUTED),
+                                            .color(theme::text_muted()),
                                     );
                                 });
                                 ui.with_layout(
@@ -3093,9 +3093,9 @@ impl GraphicsView {
         let resolved = ent.resolved_larp_owned();
         let manual_override = self.effective_env("LARP_OWNED");
         let card_accent = if ent.ultimate_edition_enabled && resolved.is_some() {
-            theme::ACCENT_GOLD
+            theme::accent_gold()
         } else {
-            theme::BORDER_STRONG
+            theme::border_strong()
         };
 
         let mut next_ent: Option<EntitlementPrefs> = None;
@@ -3111,7 +3111,7 @@ impl GraphicsView {
                         ui.label(
                             RichText::new("Edition & Store Entitlements (LARP_OWNED)")
                                 .font(theme::font_display(14.5))
-                                .color(theme::TEXT_PRIMARY),
+                                .color(theme::text_primary()),
                         );
                         widgets::pill_badge(
                             ui,
@@ -3133,7 +3133,7 @@ impl GraphicsView {
                             "Controls LARP_OWNED emitted on launch (PLAY.cmd default: 9PN4LLBR8RCH,9PLVSSH8849X). Disable to launch as Standard Edition.",
                         )
                         .font(theme::font_body(11.5))
-                        .color(theme::TEXT_SECONDARY),
+                        .color(theme::text_secondary()),
                     );
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -3154,7 +3154,7 @@ impl GraphicsView {
                             "Standard"
                         })
                         .font(theme::font_semibold(12.0))
-                        .color(theme::TEXT_PRIMARY),
+                        .color(theme::text_primary()),
                     );
                 });
             });
@@ -3163,13 +3163,13 @@ impl GraphicsView {
             ui.columns(2, |cols| {
                 // Pack 1: 9PN4LLBR8RCH
                 Frame::new()
-                    .fill(theme::BG_INPUT)
+                    .fill(theme::bg_input())
                     .stroke(Stroke::new(
                         1.0,
                         if ent.ultimate_edition_enabled && ent.pack_9pn4llbr8rch {
                             BadgeTone::Gold.border()
                         } else {
-                            theme::BORDER_SUBTLE
+                            theme::border_subtle()
                         },
                     ))
                     .corner_radius(CornerRadius::same(8))
@@ -3182,12 +3182,12 @@ impl GraphicsView {
                                     ui.label(
                                         RichText::new("Ultimate Pack 1")
                                             .font(theme::font_semibold(12.5))
-                                            .color(theme::TEXT_PRIMARY),
+                                            .color(theme::text_primary()),
                                     );
                                     ui.label(
                                         RichText::new(ENTITLEMENT_ID_9PN4LLBR8RCH)
                                             .font(theme::font_mono(11.0))
-                                            .color(theme::ACCENT_GOLD),
+                                            .color(theme::accent_gold()),
                                     );
                                 });
                                 ui.label(
@@ -3197,7 +3197,7 @@ impl GraphicsView {
                                         "Paused while Ultimate Edition master toggle is OFF."
                                     })
                                     .font(theme::font_body(11.0))
-                                    .color(theme::TEXT_MUTED),
+                                    .color(theme::text_muted()),
                                 );
                             });
                             ui.with_layout(
@@ -3222,13 +3222,13 @@ impl GraphicsView {
 
                 // Pack 2: 9PLVSSH8849X
                 Frame::new()
-                    .fill(theme::BG_INPUT)
+                    .fill(theme::bg_input())
                     .stroke(Stroke::new(
                         1.0,
                         if ent.ultimate_edition_enabled && ent.pack_9plvssh8849x {
                             BadgeTone::Gold.border()
                         } else {
-                            theme::BORDER_SUBTLE
+                            theme::border_subtle()
                         },
                     ))
                     .corner_radius(CornerRadius::same(8))
@@ -3241,12 +3241,12 @@ impl GraphicsView {
                                     ui.label(
                                         RichText::new("Ultimate Pack 2")
                                             .font(theme::font_semibold(12.5))
-                                            .color(theme::TEXT_PRIMARY),
+                                            .color(theme::text_primary()),
                                     );
                                     ui.label(
                                         RichText::new(ENTITLEMENT_ID_9PLVSSH8849X)
                                             .font(theme::font_mono(11.0))
-                                            .color(theme::ACCENT_GOLD),
+                                            .color(theme::accent_gold()),
                                     );
                                 });
                                 ui.label(
@@ -3256,7 +3256,7 @@ impl GraphicsView {
                                         "Paused while Ultimate Edition master toggle is OFF."
                                     })
                                     .font(theme::font_body(11.0))
-                                    .color(theme::TEXT_MUTED),
+                                    .color(theme::text_muted()),
                                 );
                             });
                             ui.with_layout(
@@ -3286,7 +3286,7 @@ impl GraphicsView {
                 ui.label(
                     RichText::new("Extra Store IDs")
                         .font(theme::font_semibold(11.5))
-                        .color(theme::TEXT_SECONDARY),
+                        .color(theme::text_secondary()),
                 );
                 ui.add_enabled(
                     !locked,
@@ -3300,7 +3300,7 @@ impl GraphicsView {
                         egui::Button::new(
                             RichText::new("Apply IDs")
                                 .font(theme::font_semibold(11.5))
-                                .color(theme::ACCENT_TEAL),
+                                .color(theme::accent_teal()),
                         )
                         .fill(BadgeTone::Teal.fill())
                         .stroke(Stroke::new(1.0, BadgeTone::Teal.border()))
@@ -3375,11 +3375,11 @@ impl GraphicsView {
         widgets::accent_card(
             ui,
             if lock_dirty {
-                theme::ACCENT_GOLD
+                theme::accent_gold()
             } else if lock_rr {
-                theme::ACCENT_TEAL
+                theme::accent_teal()
             } else {
-                theme::BORDER_STRONG
+                theme::border_strong()
             },
             |ui| {
                 ui.set_min_width(ui.available_width());
@@ -3389,12 +3389,12 @@ impl GraphicsView {
                             ui.label(
                                 RichText::new("Force-Lock Ray Reconstruction via LARP_RR Env")
                                     .font(theme::font_semibold(13.5))
-                                    .color(theme::TEXT_PRIMARY),
+                                    .color(theme::text_primary()),
                             );
                             ui.label(
                                 RichText::new("lock_larp_rr_env")
                                     .font(theme::font_mono(11.0))
-                                    .color(theme::TEXT_MUTED),
+                                    .color(theme::text_muted()),
                             );
                             widgets::pill_badge(ui, "Next Launch", BadgeTone::Gold);
                             if lock_dirty {
@@ -3404,7 +3404,7 @@ impl GraphicsView {
                         ui.label(
                             RichText::new("Default OFF: launcher omits LARP_RR so settings.ini arms RR at boot while staying toggleable OFF live in F10. Enable only to force strict PLAY.cmd env locking.")
                                 .font(theme::font_body(12.0))
-                                .color(theme::TEXT_SECONDARY),
+                                .color(theme::text_secondary()),
                         );
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -3418,7 +3418,7 @@ impl GraphicsView {
                                 "Omit LARP_RR"
                             })
                             .font(theme::font_body(12.0))
-                            .color(theme::TEXT_SECONDARY),
+                            .color(theme::text_secondary()),
                         );
                     });
                 });
@@ -3455,7 +3455,7 @@ impl GraphicsView {
                     ui.label(
                         RichText::new(&grp)
                             .font(theme::font_display(14.5))
-                            .color(theme::TEXT_PRIMARY),
+                            .color(theme::text_primary()),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         widgets::pill_badge(
@@ -3502,7 +3502,7 @@ impl GraphicsView {
                     ui.label(
                         RichText::new("Engine Stability Guards")
                             .font(theme::font_display(14.5))
-                            .color(theme::TEXT_PRIMARY),
+                            .color(theme::text_primary()),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         widgets::pill_badge(
@@ -3558,12 +3558,12 @@ impl GraphicsView {
         } else if overridden {
             BadgeTone::Teal.border()
         } else {
-            theme::BORDER_SUBTLE
+            theme::border_subtle()
         };
 
         let mut changed: Option<String> = None;
         Frame::new()
-            .fill(theme::BG_INPUT)
+            .fill(theme::bg_input())
             .stroke(Stroke::new(1.0, border))
             .corner_radius(CornerRadius::same(8))
             .inner_margin(Margin::symmetric(12, 9))
@@ -3574,7 +3574,7 @@ impl GraphicsView {
                     ui.label(
                         RichText::new(var)
                             .font(theme::font_mono(11.5))
-                            .color(theme::ACCENT_TEAL),
+                            .color(theme::accent_teal()),
                     );
                     widgets::pill_badge(ui, &format!("Baseline: {baseline}"), BadgeTone::Neutral);
                     if dirty {
@@ -3586,12 +3586,12 @@ impl GraphicsView {
                 ui.label(
                     RichText::new(label)
                         .font(theme::font_semibold(12.5))
-                        .color(theme::TEXT_PRIMARY),
+                        .color(theme::text_primary()),
                 );
                 ui.label(
                     RichText::new(about)
                         .font(theme::font_body(11.5))
-                        .color(theme::TEXT_SECONDARY),
+                        .color(theme::text_secondary()),
                 );
                 ui.horizontal(|ui| {
                     let default_env_lbl = format!("Default ({baseline})");
@@ -3666,7 +3666,7 @@ impl GraphicsView {
                             state.console_tier.display_name()
                         ))
                         .font(theme::font_body(12.0))
-                        .color(theme::TEXT_SECONDARY),
+                        .color(theme::text_secondary()),
                     );
                     if !self.dirty_summary_lines().is_empty() {
                         widgets::callout_banner(
@@ -3782,7 +3782,7 @@ impl GraphicsView {
                     ui.label(
                         RichText::new(body)
                             .font(theme::font_body(12.5))
-                            .color(theme::TEXT_SECONDARY),
+                            .color(theme::text_secondary()),
                     );
                     ui.horizontal(|ui| {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -4319,7 +4319,7 @@ impl LauncherView for GraphicsView {
                                 self.search_query.trim()
                             ))
                             .font(theme::font_body(12.5))
-                            .color(theme::TEXT_SECONDARY),
+                            .color(theme::text_secondary()),
                         );
                         if widgets::ghost_button(ui, "Clear Search").clicked() {
                             self.search_query.clear();
@@ -4351,7 +4351,7 @@ impl LauncherView for GraphicsView {
                                 ui.label(
                                     RichText::new("Matching Launch Env Overrides (LARP_*)")
                                         .font(theme::font_display(14.5))
-                                        .color(theme::TEXT_PRIMARY),
+                                        .color(theme::text_primary()),
                                 );
                                 ui.add_space(6.0);
                                 for it in &matched_envs {

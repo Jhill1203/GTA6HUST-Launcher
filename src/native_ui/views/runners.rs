@@ -982,14 +982,14 @@ impl LauncherView for RunnersView {
                         ui.label(
                             RichText::new("Runners")
                                 .font(theme::font_display(22.0))
-                                .color(theme::TEXT_PRIMARY),
+                                .color(theme::text_primary()),
                         );
                         ui.label(
                             RichText::new(
                                 "Switch between Hustler (CoinTosser), VODKA, LarpCity / larp, or custom runner builds without modifying external folders.",
                             )
                             .font(theme::font_body(12.5))
-                            .color(theme::TEXT_SECONDARY),
+                            .color(theme::text_secondary()),
                         );
                     });
 
@@ -1143,8 +1143,8 @@ impl RunnersView {
         };
 
         let frame = Frame::new()
-            .fill(theme::BG_SURFACE_2)
-            .stroke(Stroke::new(1.2, theme::BORDER_PINK_GLOW))
+            .fill(theme::bg_surface_2())
+            .stroke(Stroke::new(1.2, theme::border_pink_glow()))
             .corner_radius(CornerRadius::same(theme::RADIUS_LG))
             .inner_margin(Margin::symmetric(18, 16));
 
@@ -1187,7 +1187,7 @@ impl RunnersView {
                             ui.label(
                                 RichText::new(&active.name)
                                     .font(theme::font_display(19.0))
-                                    .color(theme::TEXT_PRIMARY),
+                                    .color(theme::text_primary()),
                             );
                             if let Some(ref ver) = active.version_label {
                                 if !active.name.contains(ver.as_str()) {
@@ -1201,8 +1201,8 @@ impl RunnersView {
                         // Recessed 2x2 metadata grid (strictly bounded to `box_inner_w`)
                         let box_inner_w = (main_w - 24.0).max(200.0);
                         Frame::new()
-                            .fill(theme::BG_INPUT)
-                            .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                            .fill(theme::bg_input())
+                            .stroke(Stroke::new(1.0, theme::border_subtle()))
                             .corner_radius(CornerRadius::same(8))
                             .inner_margin(Margin::symmetric(12, 9))
                             .show(ui, |ui| {
@@ -1242,8 +1242,8 @@ impl RunnersView {
                         // ARGV Command Preview Strip (strictly bounded to `argv_inner_w`)
                         let argv_inner_w = (main_w - 20.0).max(200.0);
                         Frame::new()
-                            .fill(theme::BG_INPUT)
-                            .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                            .fill(theme::bg_input())
+                            .stroke(Stroke::new(1.0, theme::border_subtle()))
                             .corner_radius(CornerRadius::same(8))
                             .inner_margin(Margin::symmetric(10, 6))
                             .show(ui, |ui| {
@@ -1253,7 +1253,7 @@ impl RunnersView {
                                     ui.label(
                                         RichText::new("ARGV")
                                             .font(theme::font_semibold(10.5))
-                                            .color(theme::ACCENT_TEAL),
+                                            .color(theme::accent_teal()),
                                     );
                                     let text_budget = (argv_inner_w - 110.0).max(120.0);
                                     let max_chars = (text_budget / 7.2).max(18.0) as usize;
@@ -1267,7 +1267,7 @@ impl RunnersView {
                                                 egui::Label::new(
                                                     RichText::new(preview)
                                                         .font(theme::font_mono(11.2))
-                                                        .color(theme::TEXT_SECONDARY),
+                                                        .color(theme::text_secondary()),
                                                 )
                                                 .truncate(),
                                             )
@@ -1413,8 +1413,8 @@ impl RunnersView {
         let count_ready = self.runners.iter().filter(|r| r.ready).count();
 
         Frame::new()
-            .fill(theme::BG_SURFACE_1)
-            .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+            .fill(theme::bg_surface_1())
+            .stroke(Stroke::new(1.0, theme::border_subtle()))
             .corner_radius(CornerRadius::same(theme::RADIUS_MD))
             .inner_margin(Margin::symmetric(12, 9))
             .show(ui, |ui| {
@@ -1442,19 +1442,19 @@ impl RunnersView {
                     for (f, label) in pills {
                         let selected = self.filter == f;
                         let fill = if selected {
-                            theme::with_alpha(theme::ACCENT_PINK, 48)
+                            theme::with_alpha(theme::accent_pink(), 48)
                         } else {
-                            theme::BG_SURFACE_2
+                            theme::bg_surface_2()
                         };
                         let stroke = if selected {
-                            Stroke::new(1.0, theme::ACCENT_PINK)
+                            Stroke::new(1.0, theme::accent_pink())
                         } else {
-                            Stroke::new(1.0, theme::BORDER_SUBTLE)
+                            Stroke::new(1.0, theme::border_subtle())
                         };
                         let txt_col = if selected {
-                            theme::TEXT_PRIMARY
+                            theme::text_primary()
                         } else {
-                            theme::TEXT_SECONDARY
+                            theme::text_secondary()
                         };
                         let btn = egui::Button::new(
                             RichText::new(label)
@@ -1478,7 +1478,7 @@ impl RunnersView {
                         let lbl = ui.label(
                             RichText::new(format!("Scanned: {ts}"))
                                 .font(theme::font_body(11.5))
-                                .color(theme::TEXT_MUTED),
+                                .color(theme::text_muted()),
                         );
                         if !self.scan_roots.is_empty() {
                             lbl.on_hover_text(format!(
@@ -1585,13 +1585,13 @@ impl RunnersView {
         let edit_blocked = runner.active && running;
 
         let stroke = if runner.active {
-            Stroke::new(1.2, theme::with_alpha(theme::ACCENT_TEAL, 160))
+            Stroke::new(1.2, theme::with_alpha(theme::accent_teal(), 160))
         } else {
-            Stroke::new(1.0, theme::BORDER_SUBTLE)
+            Stroke::new(1.0, theme::border_subtle())
         };
 
         let frame = Frame::new()
-            .fill(theme::BG_SURFACE_1)
+            .fill(theme::bg_surface_1())
             .stroke(stroke)
             .corner_radius(CornerRadius::same(theme::RADIUS_MD))
             .inner_margin(Margin::same(14));
@@ -1608,7 +1608,7 @@ impl RunnersView {
                         ui.label(
                             RichText::new(&runner.name)
                                 .font(theme::font_semibold(15.0))
-                                .color(theme::TEXT_PRIMARY),
+                                .color(theme::text_primary()),
                         );
                         if let Some(ref ver) = runner.version_label {
                             if !runner.name.contains(ver.as_str()) {
@@ -1643,8 +1643,8 @@ impl RunnersView {
 
             // Recessed path + binary size box
             Frame::new()
-                .fill(theme::BG_INPUT)
-                .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                .fill(theme::bg_input())
+                .stroke(Stroke::new(1.0, theme::border_subtle()))
                 .corner_radius(CornerRadius::same(7))
                 .inner_margin(Margin::symmetric(10, 7))
                 .show(ui, |ui| {
@@ -1656,7 +1656,7 @@ impl RunnersView {
                         ui.label(
                             RichText::new(exe_short)
                                 .font(theme::font_mono(11.2))
-                                .color(theme::TEXT_SECONDARY),
+                                .color(theme::text_secondary()),
                         )
                         .on_hover_text(&runner.exe_path);
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1668,7 +1668,7 @@ impl RunnersView {
                             ui.label(
                                 RichText::new(sz)
                                     .font(theme::font_mono(10.8))
-                                    .color(theme::TEXT_MUTED),
+                                    .color(theme::text_muted()),
                             );
                         });
                     });
@@ -1681,14 +1681,14 @@ impl RunnersView {
                             ui.label(
                                 RichText::new(short)
                                     .font(theme::font_mono(10.8))
-                                    .color(theme::TEXT_MUTED),
+                                    .color(theme::text_muted()),
                             )
                             .on_hover_text(&dll.path);
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 ui.label(
                                     RichText::new(format_bytes(dll.size_bytes))
                                         .font(theme::font_mono(10.5))
-                                        .color(theme::TEXT_MUTED),
+                                        .color(theme::text_muted()),
                                 );
                             });
                         });
@@ -1707,7 +1707,7 @@ impl RunnersView {
                     ui.label(
                         RichText::new(note)
                             .font(theme::font_body(12.0))
-                            .color(theme::TEXT_SECONDARY),
+                            .color(theme::text_secondary()),
                     );
                 }
             }
@@ -1726,7 +1726,7 @@ impl RunnersView {
                             ui.label(
                                 RichText::new(format!("[!] {w}"))
                                     .font(theme::font_body(11.5))
-                                    .color(theme::ACCENT_GOLD),
+                                    .color(theme::accent_gold()),
                             );
                         });
                 }
@@ -1804,7 +1804,7 @@ impl RunnersView {
                 Pos2::new(r.left() + 4.0, r.bottom() - 8.0),
             );
             ui.painter()
-                .rect_filled(bar, CornerRadius::same(2), theme::ACCENT_TEAL);
+                .rect_filled(bar, CornerRadius::same(2), theme::accent_teal());
         }
 
         if act_set_active {
@@ -1860,7 +1860,7 @@ impl RunnersView {
             .collapsible(false)
             .resizable(false)
             .fade_in(false)
-            .frame(Frame::window(&ctx.style_of(egui::Theme::Dark)).fill(theme::BG_SURFACE_1))
+            .frame(Frame::window(&ctx.style_of(egui::Theme::Dark)).fill(theme::bg_surface_1()))
             .fixed_size(Vec2::new(680.0, 580.0))
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
             .order(Order::Foreground)
@@ -1871,12 +1871,12 @@ impl RunnersView {
                         ui.label(
                             RichText::new(format!("Inspect Runner - {}", ins.runner_name))
                                 .font(theme::font_display(17.0))
-                                .color(theme::TEXT_PRIMARY),
+                                .color(theme::text_primary()),
                         );
                         ui.label(
                             RichText::new("Deep Read-Only Fingerprint (On-Demand SHA-256) & Resolved Launch Specification")
                                 .font(theme::font_body(12.0))
-                                .color(theme::TEXT_MUTED),
+                                .color(theme::text_muted()),
                         );
                     });
                     ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
@@ -1910,7 +1910,7 @@ impl RunnersView {
                                         ui.label(
                                             RichText::new("Executable Fingerprint")
                                                 .font(theme::font_semibold(13.5))
-                                                .color(theme::TEXT_PRIMARY),
+                                                .color(theme::text_primary()),
                                         );
                                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                             let sz = if rec.exe_fingerprint.exists {
@@ -1962,7 +1962,7 @@ impl RunnersView {
                                                     dll.file_name
                                                 ))
                                                 .font(theme::font_semibold(13.5))
-                                                .color(theme::TEXT_PRIMARY),
+                                                .color(theme::text_primary()),
                                             );
                                             ui.with_layout(
                                                 Layout::right_to_left(Align::Center),
@@ -1997,7 +1997,7 @@ impl RunnersView {
                                         ui.label(
                                             RichText::new("Resolved Launch Specification")
                                                 .font(theme::font_semibold(13.5))
-                                                .color(theme::TEXT_PRIMARY),
+                                                .color(theme::text_primary()),
                                         );
                                         ui.with_layout(
                                             Layout::right_to_left(Align::Center),
@@ -2062,28 +2062,28 @@ impl RunnersView {
                                     ui.label(
                                         RichText::new("DISCRETE CLI ARGUMENTS")
                                             .font(theme::font_semibold(10.5))
-                                            .color(theme::TEXT_MUTED),
+                                            .color(theme::text_muted()),
                                     );
                                     ui.add_space(3.0);
                                     if spec.args.is_empty() {
                                         ui.label(
                                             RichText::new("(No CLI arguments)")
                                                 .font(theme::font_mono(11.5))
-                                                .color(theme::TEXT_MUTED),
+                                                .color(theme::text_muted()),
                                         );
                                     } else {
                                         ui.horizontal_wrapped(|ui| {
                                             for arg in &spec.args {
                                                 Frame::new()
-                                                    .fill(theme::BG_SURFACE_2)
-                                                    .stroke(Stroke::new(1.0, theme::BORDER_STRONG))
+                                                    .fill(theme::bg_surface_2())
+                                                    .stroke(Stroke::new(1.0, theme::border_strong()))
                                                     .corner_radius(CornerRadius::same(5))
                                                     .inner_margin(Margin::symmetric(7, 2))
                                                     .show(ui, |ui| {
                                                         ui.label(
                                                             RichText::new(arg)
                                                                 .font(theme::font_mono(11.2))
-                                                                .color(theme::TEXT_PRIMARY),
+                                                                .color(theme::text_primary()),
                                                         );
                                                     });
                                             }
@@ -2095,7 +2095,7 @@ impl RunnersView {
                                         ui.label(
                                             RichText::new("INJECTED ENVIRONMENT OVERRIDES")
                                                 .font(theme::font_semibold(10.5))
-                                                .color(theme::TEXT_MUTED),
+                                                .color(theme::text_muted()),
                                         );
                                         ui.add_space(3.0);
                                         for (k, v) in &spec.env_overrides {
@@ -2115,7 +2115,7 @@ impl RunnersView {
                                         ui.label(
                                             RichText::new("Compatibility & Safety Notes")
                                                 .font(theme::font_semibold(13.5))
-                                                .color(theme::TEXT_PRIMARY),
+                                                .color(theme::text_primary()),
                                         );
                                         ui.add_space(5.0);
                                         for w in &rec.warnings {
@@ -2132,7 +2132,7 @@ impl RunnersView {
                                             ui.label(
                                                 RichText::new(format!("- {n}"))
                                                     .font(theme::font_body(12.0))
-                                                    .color(theme::TEXT_SECONDARY),
+                                                    .color(theme::text_secondary()),
                                             );
                                         }
                                     });
@@ -2215,7 +2215,7 @@ impl RunnersView {
             .collapsible(false)
             .resizable(false)
             .fade_in(false)
-            .frame(Frame::window(&ctx.style_of(egui::Theme::Dark)).fill(theme::BG_SURFACE_1))
+            .frame(Frame::window(&ctx.style_of(egui::Theme::Dark)).fill(theme::bg_surface_1()))
             .fixed_size(Vec2::new(730.0, 650.0))
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
             .order(Order::Foreground)
@@ -2230,14 +2230,14 @@ impl RunnersView {
                         ui.label(
                             RichText::new(&title)
                                 .font(theme::font_display(17.0))
-                                .color(theme::TEXT_PRIMARY),
+                                .color(theme::text_primary()),
                         );
                         ui.label(
                             RichText::new(
                                 "Custom profiles save to .launcher/runners.json. External runner folders are never mutated.",
                             )
                             .font(theme::font_body(12.0))
-                            .color(theme::TEXT_MUTED),
+                            .color(theme::text_muted()),
                         );
                     });
                     ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
@@ -2260,8 +2260,8 @@ impl RunnersView {
                         // Auto-detect bar or override notice
                         if !override_only {
                             Frame::new()
-                                .fill(theme::with_alpha(theme::ACCENT_VIOLET, 34))
-                                .stroke(Stroke::new(1.0, theme::BORDER_PINK_GLOW))
+                                .fill(theme::with_alpha(theme::accent_violet(), 34))
+                                .stroke(Stroke::new(1.0, theme::border_pink_glow()))
                                 .corner_radius(CornerRadius::same(9))
                                 .inner_margin(Margin::symmetric(12, 9))
                                 .show(ui, |ui| {
@@ -2271,14 +2271,14 @@ impl RunnersView {
                                             ui.label(
                                                 RichText::new("Quick Auto-Detect from Disk")
                                                     .font(theme::font_semibold(12.5))
-                                                    .color(theme::TEXT_PRIMARY),
+                                                    .color(theme::text_primary()),
                                             );
                                             ui.label(
                                                 RichText::new(
                                                     "Pick any Hustler, VODKA, LarpCity, or VIctory folder/executable to auto-fill read-only.",
                                                 )
                                                 .font(theme::font_body(11.5))
-                                                .color(theme::TEXT_SECONDARY),
+                                                .color(theme::text_secondary()),
                                             );
                                         });
                                         ui.with_layout(
@@ -2595,9 +2595,9 @@ impl RunnersView {
                                     RichText::new("Set as Active Runner immediately after adding")
                                         .font(theme::font_body(12.5))
                                         .color(if running {
-                                            theme::TEXT_MUTED
+                                            theme::text_muted()
                                         } else {
-                                            theme::TEXT_PRIMARY
+                                            theme::text_primary()
                                         }),
                                 );
                             });
@@ -2682,7 +2682,7 @@ impl RunnersView {
             .collapsible(false)
             .resizable(false)
             .fade_in(false)
-            .frame(Frame::window(&ctx.style_of(egui::Theme::Dark)).fill(theme::BG_SURFACE_1))
+            .frame(Frame::window(&ctx.style_of(egui::Theme::Dark)).fill(theme::bg_surface_1()))
             .fixed_size(Vec2::new(430.0, 165.0))
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
             .order(Order::Foreground)
@@ -2690,7 +2690,7 @@ impl RunnersView {
                 ui.label(
                     RichText::new(format!("Remove \"{}\"?", rc.name))
                         .font(theme::font_display(16.0))
-                        .color(theme::TEXT_PRIMARY),
+                        .color(theme::text_primary()),
                 );
                 ui.add_space(6.0);
                 ui.label(
@@ -2698,7 +2698,7 @@ impl RunnersView {
                         "This removes the custom runner entry from .launcher/runners.json. No files inside the runner folder are deleted.",
                     )
                     .font(theme::font_body(12.5))
-                    .color(theme::TEXT_SECONDARY),
+                    .color(theme::text_secondary()),
                 );
                 if rc.is_active {
                     ui.add_space(6.0);
@@ -2707,7 +2707,7 @@ impl RunnersView {
                             "Because this runner is currently active, the launcher will revert to Hustler - Current Install.",
                         )
                         .font(theme::font_body(12.0))
-                        .color(theme::ACCENT_GOLD),
+                        .color(theme::accent_gold()),
                     );
                 }
                 ui.add_space(14.0);
@@ -2767,7 +2767,7 @@ impl RunnersView {
             .collapsible(false)
             .resizable(false)
             .fade_in(false)
-            .frame(Frame::window(&ctx.style_of(egui::Theme::Dark)).fill(theme::BG_SURFACE_1))
+            .frame(Frame::window(&ctx.style_of(egui::Theme::Dark)).fill(theme::bg_surface_1()))
             .fixed_size(Vec2::new(modal_w, modal_h))
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
             .order(Order::Foreground)
@@ -2783,14 +2783,14 @@ impl RunnersView {
                         ui.label(
                             RichText::new("Download & Install GTA VI Runner")
                                 .font(theme::font_display(18.0))
-                                .color(theme::TEXT_PRIMARY),
+                                .color(theme::text_primary()),
                         );
                         ui.label(
                             RichText::new(
                                 "Hardened HTTPS-only WinHTTP engine (TLS 1.2/1.3, SSRF guard, SHA-256 verify, Runner-Local isolation).",
                             )
                             .font(theme::font_body(12.0))
-                            .color(theme::TEXT_SECONDARY),
+                            .color(theme::text_secondary()),
                         );
                     });
                     ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
@@ -2806,8 +2806,8 @@ impl RunnersView {
 
                 // System Hardware Concurrency + Install Destination Strip
                 Frame::new()
-                    .fill(theme::BG_SURFACE_2)
-                    .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                    .fill(theme::bg_surface_2())
+                    .stroke(Stroke::new(1.0, theme::border_subtle()))
                     .corner_radius(CornerRadius::same(8))
                     .inner_margin(Margin::symmetric(12, 9))
                     .show(ui, |ui| {
@@ -2826,7 +2826,7 @@ impl RunnersView {
                             ui.label(
                                 RichText::new("Download Concurrency")
                                     .font(theme::font_semibold(12.0))
-                                    .color(theme::TEXT_PRIMARY),
+                                    .color(theme::text_primary()),
                             );
                             widgets::pill_badge(ui, &auto_lbl, BadgeTone::Teal);
 
@@ -2872,7 +2872,7 @@ impl RunnersView {
                                 ui.label(
                                     RichText::new("Worker Pool:")
                                         .font(theme::font_body(11.5))
-                                        .color(theme::TEXT_MUTED),
+                                        .color(theme::text_muted()),
                                 );
                             });
                         });
@@ -2882,7 +2882,7 @@ impl RunnersView {
                             ui.label(
                                 RichText::new("Install Folder:")
                                     .font(theme::font_semibold(11.8))
-                                    .color(theme::TEXT_MUTED),
+                                    .color(theme::text_muted()),
                             );
                             let dest_display = if dm.custom_install_dir.trim().is_empty() {
                                 format!("{}\\<slug>", dm.default_install_root)
@@ -2893,7 +2893,7 @@ impl RunnersView {
                                 egui::Label::new(
                                     RichText::new(truncate_middle_or_end(&dest_display, 46))
                                         .font(theme::font_mono(11.2))
-                                        .color(theme::TEXT_PRIMARY),
+                                        .color(theme::text_primary()),
                                 )
                                 .truncate(),
                             )
@@ -2915,7 +2915,7 @@ impl RunnersView {
                                     &mut dm.set_active_after_install,
                                     RichText::new("Set Active")
                                         .font(theme::font_body(11.5))
-                                        .color(theme::TEXT_SECONDARY),
+                                        .color(theme::text_secondary()),
                                 );
                             });
                         });
@@ -2937,7 +2937,7 @@ impl RunnersView {
                         BadgeTone::Teal
                     };
                     Frame::new()
-                        .fill(theme::BG_SURFACE_2)
+                        .fill(theme::bg_surface_2())
                         .stroke(Stroke::new(1.1, tone.border()))
                         .corner_radius(CornerRadius::same(8))
                         .inner_margin(Margin::symmetric(12, 9))
@@ -2958,7 +2958,7 @@ impl RunnersView {
                                 ui.label(
                                     RichText::new(&prog.label)
                                         .font(theme::font_semibold(12.2))
-                                        .color(theme::TEXT_PRIMARY),
+                                        .color(theme::text_primary()),
                                 );
                                 if prog.active_threads > 0 && !prog.done {
                                     widgets::pill_badge(
@@ -2996,7 +2996,7 @@ impl RunnersView {
                                     ui.label(
                                         RichText::new(bytes_str)
                                             .font(theme::font_mono(11.0))
-                                            .color(theme::TEXT_SECONDARY),
+                                            .color(theme::text_secondary()),
                                     );
                                 });
                             });
@@ -3009,7 +3009,7 @@ impl RunnersView {
                             ui.painter().rect_filled(
                                 bar_rect,
                                 CornerRadius::same(3),
-                                theme::BG_SURFACE_3,
+                                theme::bg_surface_3(),
                             );
                             let fill_w = (bar_rect.width() * frac).max(if frac > 0.0 { 4.0 } else { 0.0 });
                             ui.painter().rect_filled(
@@ -3022,7 +3022,7 @@ impl RunnersView {
                                 ui.label(
                                     RichText::new(err)
                                         .font(theme::font_body(11.5))
-                                        .color(theme::ACCENT_CRIMSON),
+                                        .color(theme::accent_crimson()),
                                 );
                             }
                         });
@@ -3099,13 +3099,13 @@ impl RunnersView {
                                         .or_insert(0);
 
                                     let border = if rel.as_ref().is_some_and(|r| r.ok) {
-                                        theme::with_alpha(theme::ACCENT_TEAL, 130)
+                                        theme::with_alpha(theme::accent_teal(), 130)
                                     } else {
-                                        theme::BORDER_SUBTLE
+                                        theme::border_subtle()
                                     };
 
                                     Frame::new()
-                                        .fill(theme::BG_SURFACE_2)
+                                        .fill(theme::bg_surface_2())
                                         .stroke(Stroke::new(1.0, border))
                                         .corner_radius(CornerRadius::same(8))
                                         .inner_margin(Margin::symmetric(12, 10))
@@ -3118,7 +3118,7 @@ impl RunnersView {
                                                         ui.label(
                                                             RichText::new(&entry.name)
                                                                 .font(theme::font_semibold(14.0))
-                                                                .color(theme::TEXT_PRIMARY),
+                                                                .color(theme::text_primary()),
                                                         );
                                                         if let Some(sc) = entry.portwatch_score {
                                                             widgets::pill_badge(
@@ -3149,12 +3149,12 @@ impl RunnersView {
                                                     ui.label(
                                                         RichText::new(&entry.source_label)
                                                             .font(theme::font_mono(11.0))
-                                                            .color(theme::TEXT_MUTED),
+                                                            .color(theme::text_muted()),
                                                     );
                                                     ui.label(
                                                         RichText::new(&entry.description)
                                                             .font(theme::font_body(11.8))
-                                                            .color(theme::TEXT_SECONDARY),
+                                                            .color(theme::text_secondary()),
                                                     );
                                                 });
 
@@ -3198,7 +3198,7 @@ impl RunnersView {
                                                                 .unwrap_or("Release lookup failed"),
                                                         )
                                                         .font(theme::font_body(11.5))
-                                                        .color(theme::ACCENT_CRIMSON),
+                                                        .color(theme::accent_crimson()),
                                                     );
                                                 } else if r.assets.is_empty() {
                                                     ui.label(
@@ -3207,7 +3207,7 @@ impl RunnersView {
                                                             r.version.as_deref().unwrap_or("latest")
                                                         ))
                                                         .font(theme::font_body(11.5))
-                                                        .color(theme::ACCENT_GOLD),
+                                                        .color(theme::accent_gold()),
                                                     );
                                                 } else {
                                                     if *sel_idx >= r.assets.len() {
@@ -3266,7 +3266,7 @@ impl RunnersView {
                                                                     }
                                                                 ))
                                                                 .font(theme::font_mono(11.2))
-                                                                .color(theme::TEXT_PRIMARY),
+                                                                .color(theme::text_primary()),
                                                             );
                                                         }
 
@@ -3339,8 +3339,8 @@ impl RunnersView {
                             }
                             DownloadModalTab::Custom => {
                                 Frame::new()
-                                    .fill(theme::BG_SURFACE_2)
-                                    .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                                    .fill(theme::bg_surface_2())
+                                    .stroke(Stroke::new(1.0, theme::border_subtle()))
                                     .corner_radius(CornerRadius::same(8))
                                     .inner_margin(Margin::same(14))
                                     .show(ui, |ui| {
@@ -3383,7 +3383,7 @@ impl RunnersView {
                                             &mut dm.custom_include_prereleases,
                                             RichText::new("Include pre-releases when checking repository")
                                                 .font(theme::font_body(12.0))
-                                                .color(theme::TEXT_SECONDARY),
+                                                .color(theme::text_secondary()),
                                         );
 
                                         ui.horizontal(|ui| {
@@ -3420,7 +3420,7 @@ impl RunnersView {
                                                             .unwrap_or("Failed to resolve custom source"),
                                                     )
                                                     .font(theme::font_body(12.0))
-                                                    .color(theme::ACCENT_CRIMSON),
+                                                    .color(theme::accent_crimson()),
                                                 );
                                             } else if !rel.assets.is_empty() {
                                                 if dm.custom_selected_asset >= rel.assets.len() {
@@ -3621,10 +3621,10 @@ fn paint_top_sunset_bar(painter: &egui::Painter, card_rect: Rect) {
     let y1 = y0 + 3.0;
     let total = (right - left).max(1.0);
     let stops = [
-        (0.0_f32, theme::ACCENT_VIOLET),
-        (0.36, theme::ACCENT_PINK),
-        (0.68, theme::ACCENT_CORAL),
-        (1.0, theme::ACCENT_GOLD),
+        (0.0_f32, theme::accent_violet()),
+        (0.36, theme::accent_pink()),
+        (0.68, theme::accent_coral()),
+        (1.0, theme::accent_gold()),
     ];
     for w in stops.windows(2) {
         let x0 = left + total * w[0].0;
@@ -3647,7 +3647,7 @@ fn meta_cell(ui: &mut Ui, width: f32, label: &str, value: &str) {
         ui.label(
             RichText::new(label)
                 .font(theme::font_semibold(10.0))
-                .color(theme::TEXT_MUTED),
+                .color(theme::text_muted()),
         );
         let max_chars = (width / 7.2).max(14.0) as usize;
         let short = truncate_middle_or_end(value, max_chars);
@@ -3655,7 +3655,7 @@ fn meta_cell(ui: &mut Ui, width: f32, label: &str, value: &str) {
             egui::Label::new(
                 RichText::new(short)
                     .font(theme::font_mono(11.3))
-                    .color(theme::TEXT_PRIMARY),
+                    .color(theme::text_primary()),
             )
             .truncate(),
         )
@@ -3667,7 +3667,7 @@ fn field_label(ui: &mut Ui, text: &str) {
     ui.label(
         RichText::new(text)
             .font(theme::font_semibold(11.8))
-            .color(theme::TEXT_PRIMARY),
+            .color(theme::text_primary()),
     );
 }
 
@@ -3677,13 +3677,13 @@ fn kv_row(ui: &mut Ui, key: &str, val: &str) {
             ui.label(
                 RichText::new(key)
                     .font(theme::font_semibold(11.5))
-                    .color(theme::TEXT_MUTED),
+                    .color(theme::text_muted()),
             );
         });
         ui.label(
             RichText::new(val)
                 .font(theme::font_mono(11.5))
-                .color(theme::TEXT_PRIMARY),
+                .color(theme::text_primary()),
         );
     });
 }
@@ -3691,8 +3691,8 @@ fn kv_row(ui: &mut Ui, key: &str, val: &str) {
 fn render_sha_box(ui: &mut Ui, sha: &str) -> bool {
     let mut copied = false;
     Frame::new()
-        .fill(theme::BG_INPUT)
-        .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+        .fill(theme::bg_input())
+        .stroke(Stroke::new(1.0, theme::border_subtle()))
         .corner_radius(CornerRadius::same(6))
         .inner_margin(Margin::symmetric(8, 6))
         .show(ui, |ui| {
@@ -3701,7 +3701,7 @@ fn render_sha_box(ui: &mut Ui, sha: &str) -> bool {
                 ui.label(
                     RichText::new(format!("SHA-256: {sha}"))
                         .font(theme::font_mono(10.5))
-                        .color(theme::ACCENT_TEAL),
+                        .color(theme::accent_teal()),
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if widgets::ghost_button(ui, "Copy").clicked() {
@@ -3765,7 +3765,7 @@ fn render_tag_chips(ui: &mut Ui, tags: &[String], max_w: f32) {
         let lbl = format!("#{t}");
         let tw = ui
             .painter()
-            .layout_no_wrap(lbl.clone(), font.clone(), theme::TEXT_MUTED)
+            .layout_no_wrap(lbl.clone(), font.clone(), theme::text_muted())
             .size()
             .x;
         let w = tw + pad;
@@ -3789,8 +3789,8 @@ fn render_tag_chips(ui: &mut Ui, tags: &[String], max_w: f32) {
                 ui.spacing_mut().item_spacing.x = gap;
                 for lbl in row {
                     Frame::new()
-                        .fill(theme::with_alpha(theme::BG_SURFACE_3, 140))
-                        .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                        .fill(theme::with_alpha(theme::bg_surface_3(), 140))
+                        .stroke(Stroke::new(1.0, theme::border_subtle()))
                         .corner_radius(CornerRadius::same(10))
                         .inner_margin(Margin::symmetric(7, 1))
                         .show(ui, |ui| {
@@ -3798,7 +3798,7 @@ fn render_tag_chips(ui: &mut Ui, tags: &[String], max_w: f32) {
                                 egui::Label::new(
                                     RichText::new(lbl)
                                         .font(theme::font_body(10.5))
-                                        .color(theme::TEXT_MUTED),
+                                        .color(theme::text_muted()),
                                 )
                                 .extend(),
                             );
@@ -3949,10 +3949,10 @@ fn secondary_btn_widget(label: &str) -> egui::Button<'_> {
     egui::Button::new(
         RichText::new(label)
             .font(theme::font_semibold(12.5))
-            .color(theme::TEXT_PRIMARY),
+            .color(theme::text_primary()),
     )
-    .fill(theme::BG_SURFACE_2)
-    .stroke(Stroke::new(1.0, theme::BORDER_STRONG))
+    .fill(theme::bg_surface_2())
+    .stroke(Stroke::new(1.0, theme::border_strong()))
     .corner_radius(CornerRadius::same(8))
 }
 
@@ -3971,7 +3971,7 @@ fn ghost_btn_widget(label: &str) -> egui::Button<'_> {
     egui::Button::new(
         RichText::new(label)
             .font(theme::font_body(12.2))
-            .color(theme::TEXT_SECONDARY),
+            .color(theme::text_secondary()),
     )
     .fill(Color32::TRANSPARENT)
     .stroke(Stroke::NONE)

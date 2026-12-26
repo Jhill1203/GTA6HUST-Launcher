@@ -35,8 +35,8 @@ pub fn show(ctx: &egui::Context, state: &mut SharedAppState) {
     let modal_h = 665.0_f32.min((screen.height() - 40.0).max(540.0));
 
     let modal_frame = Frame::window(&ctx.style_of(egui::Theme::Dark))
-        .fill(theme::BG_SURFACE_1)
-        .stroke(Stroke::new(1.2, theme::BORDER_PINK_GLOW))
+        .fill(theme::bg_surface_1())
+        .stroke(Stroke::new(1.2, theme::border_pink_glow()))
         .corner_radius(CornerRadius::same(theme::RADIUS_LG));
 
     let running = state.shader_rebuild.running;
@@ -69,7 +69,7 @@ pub fn show(ctx: &egui::Context, state: &mut SharedAppState) {
                         "Compile bin\\render.pack via shadermaker.exe or clear D3D12 PSO caches. Your game folder stays strictly read-only.",
                     )
                     .font(theme::font_body(11.8))
-                    .color(theme::TEXT_SECONDARY),
+                    .color(theme::text_secondary()),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
@@ -78,7 +78,7 @@ pub fn show(ctx: &egui::Context, state: &mut SharedAppState) {
                             egui::Button::new(
                                 RichText::new("Refresh")
                                     .font(theme::font_body(11.5))
-                                    .color(theme::TEXT_SECONDARY),
+                                    .color(theme::text_secondary()),
                             )
                             .fill(Color32::TRANSPARENT)
                             .stroke(Stroke::NONE),
@@ -282,7 +282,7 @@ pub fn show(ctx: &egui::Context, state: &mut SharedAppState) {
                     ui.label(
                         RichText::new("OPERATION MODE")
                             .font(theme::font_semibold(10.5))
-                            .color(theme::TEXT_MUTED),
+                            .color(theme::text_muted()),
                     );
                     ui.add_space(4.0);
 
@@ -344,7 +344,7 @@ pub fn show(ctx: &egui::Context, state: &mut SharedAppState) {
                                                 "Backup existing bin\\render.pack (.bak) & auto-restore on cancel or error",
                                             )
                                             .font(theme::font_semibold(12.0))
-                                            .color(theme::TEXT_PRIMARY),
+                                            .color(theme::text_primary()),
                                         );
                                         widgets::pill_badge(ui, "Recommended", BadgeTone::Mint);
                                     });
@@ -377,7 +377,7 @@ pub fn show(ctx: &egui::Context, state: &mut SharedAppState) {
                                     ui.label(
                                         RichText::new("SHADER_THREADS:")
                                             .font(theme::font_mono(11.8))
-                                            .color(theme::TEXT_SECONDARY),
+                                            .color(theme::text_secondary()),
                                     );
                                     let max_t = logical_cpus.max(1);
                                     state.shader_rebuild.threads =
@@ -432,7 +432,7 @@ pub fn show(ctx: &egui::Context, state: &mut SharedAppState) {
                                         "Typical clean build takes ~5-15 min depending on CPU cores. Game launch & config edits lock (423 LOCKED) while compiling; cancelling safely terminates shadermaker.exe and restores .bak if backed up.",
                                     )
                                     .font(theme::font_body(11.2))
-                                    .color(theme::TEXT_MUTED),
+                                    .color(theme::text_muted()),
                                 );
                             }
                             ShaderActionMode::ClearPsoOnly => {
@@ -441,7 +441,7 @@ pub fn show(ctx: &egui::Context, state: &mut SharedAppState) {
                                         "Best fix after an NVIDIA/AMD GPU driver update when in-game shader stutter or PSO crashes occur.",
                                     )
                                     .font(theme::font_semibold(12.0))
-                                    .color(theme::TEXT_PRIMARY),
+                                    .color(theme::text_primary()),
                                 );
                                 ui.add_space(4.0);
                                 ui.add_enabled(
@@ -457,7 +457,7 @@ pub fn show(ctx: &egui::Context, state: &mut SharedAppState) {
                                         "Only removes files strictly inside cache\\pipelines\\pc\\. Never touches bin\\render.pack, cache\\dstorage\\, or your game folder.",
                                     )
                                     .font(theme::font_body(11.2))
-                                    .color(theme::TEXT_MUTED),
+                                    .color(theme::text_muted()),
                                 );
                             }
                         }
@@ -485,7 +485,7 @@ pub fn show(ctx: &egui::Context, state: &mut SharedAppState) {
                             egui::Label::new(
                                 RichText::new(&state.shader_rebuild.message)
                                     .font(theme::font_semibold(11.8))
-                                    .color(theme::TEXT_PRIMARY),
+                                    .color(theme::text_primary()),
                             )
                             .truncate(),
                         );
@@ -530,8 +530,8 @@ pub fn show(ctx: &egui::Context, state: &mut SharedAppState) {
 
                     // ── Virtualized O(1) Bounded ANSI Log Output (<= 600 lines) ─
                     Frame::new()
-                        .fill(theme::BG_INPUT)
-                        .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                        .fill(theme::bg_input())
+                        .stroke(Stroke::new(1.0, theme::border_subtle()))
                         .corner_radius(CornerRadius::same(8))
                         .inner_margin(Margin::same(8))
                         .show(ui, |ui| {
@@ -549,7 +549,7 @@ pub fn show(ctx: &egui::Context, state: &mut SharedAppState) {
                                                 "shadermaker.exe output will stream here cleanly once started (bounded 600-line ring buffer).",
                                             )
                                             .font(theme::font_mono(11.0))
-                                            .color(theme::TEXT_MUTED),
+                                            .color(theme::text_muted()),
                                         );
                                         return;
                                     }
@@ -559,7 +559,7 @@ pub fn show(ctx: &egui::Context, state: &mut SharedAppState) {
                                                 egui::Label::new(ansi::ansi_line_to_layout_job(
                                                     line,
                                                     11.0,
-                                                    theme::TEXT_SECONDARY,
+                                                    theme::text_secondary(),
                                                 ))
                                                 .extend(),
                                             );
@@ -616,10 +616,10 @@ pub fn show(ctx: &egui::Context, state: &mut SharedAppState) {
                                 egui::Button::new(
                                     RichText::new(cancel_lbl)
                                         .font(theme::font_semibold(13.0))
-                                        .color(theme::TEXT_PRIMARY),
+                                        .color(theme::text_primary()),
                                 )
-                                .fill(theme::with_alpha(theme::ACCENT_CRIMSON, 185))
-                                .stroke(Stroke::new(1.2, theme::ACCENT_CRIMSON))
+                                .fill(theme::with_alpha(theme::accent_crimson(), 185))
+                                .stroke(Stroke::new(1.2, theme::accent_crimson()))
                                 .corner_radius(CornerRadius::same(9))
                                 .min_size(Vec2::new(172.0, 34.0)),
                             )
@@ -743,8 +743,8 @@ fn render_telemetry_tile(
     badge: Option<(&str, BadgeTone)>,
 ) {
     Frame::new()
-        .fill(theme::BG_SURFACE_2)
-        .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+        .fill(theme::bg_surface_2())
+        .stroke(Stroke::new(1.0, theme::border_subtle()))
         .corner_radius(CornerRadius::same(9))
         .inner_margin(Margin::symmetric(11, 8))
         .show(ui, |ui| {
@@ -754,7 +754,7 @@ fn render_telemetry_tile(
                 ui.label(
                     RichText::new(kicker)
                         .font(theme::font_semibold(9.8))
-                        .color(theme::TEXT_MUTED),
+                        .color(theme::text_muted()),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if let Some((txt, bt)) = badge {
@@ -770,7 +770,7 @@ fn render_telemetry_tile(
                 egui::Label::new(
                     RichText::new(value)
                         .font(theme::font_semibold(13.0))
-                        .color(theme::TEXT_PRIMARY),
+                        .color(theme::text_primary()),
                 )
                 .truncate(),
             );
@@ -779,7 +779,7 @@ fn render_telemetry_tile(
                 egui::Label::new(
                     RichText::new(sub)
                         .font(theme::font_mono(10.3))
-                        .color(theme::TEXT_SECONDARY),
+                        .color(theme::text_secondary()),
                 )
                 .truncate(),
             );
@@ -799,12 +799,12 @@ fn render_mode_card(
     let fill = if selected {
         theme::with_alpha(tone.accent(), 28)
     } else {
-        theme::BG_SURFACE_2
+        theme::bg_surface_2()
     };
     let border = if selected {
         tone.border()
     } else {
-        theme::BORDER_SUBTLE
+        theme::border_subtle()
     };
 
     let resp = Frame::new()
@@ -820,9 +820,9 @@ fn render_mode_card(
                     RichText::new(title)
                         .font(theme::font_semibold(12.2))
                         .color(if selected {
-                            theme::TEXT_PRIMARY
+                            theme::text_primary()
                         } else {
-                            theme::TEXT_SECONDARY
+                            theme::text_secondary()
                         }),
                 );
                 if selected {
@@ -837,7 +837,7 @@ fn render_mode_card(
                 egui::Label::new(
                     RichText::new(desc)
                         .font(theme::font_body(11.0))
-                        .color(theme::TEXT_MUTED),
+                        .color(theme::text_muted()),
                 )
                 .wrap(),
             );
@@ -862,7 +862,7 @@ fn render_mode_card(
             ui.painter().rect_stroke(
                 resp.rect,
                 CornerRadius::same(9),
-                Stroke::new(1.0, theme::BORDER_PINK_GLOW),
+                Stroke::new(1.0, theme::border_pink_glow()),
                 StrokeKind::Inside,
             );
         }

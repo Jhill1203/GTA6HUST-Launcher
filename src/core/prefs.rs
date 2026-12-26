@@ -13,11 +13,26 @@ fn default_true() -> bool {
     true
 }
 
-pub const PORTWATCH_INTERVALS: &[&str] = &["manual", "1h", "6h", "12h", "daily", "weekly"];
+fn default_active_theme() -> String {
+    "vice-noir".to_string()
+}
 
 pub fn default_portwatch_interval() -> String {
     "daily".to_string()
 }
+
+fn default_ultrawide_layout() -> String {
+    "compact_centered".to_string()
+}
+
+pub fn normalize_ultrawide_layout_mode(raw: &str) -> &'static str {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "full_width" | "full" | "wide" => "full_width",
+        _ => "compact_centered",
+    }
+}
+
+pub const PORTWATCH_INTERVALS: &[&str] = &["manual", "1h", "6h", "12h", "daily", "weekly"];
 
 /// Validates and canonicalizes a PortWatch auto-refresh cadence string.
 pub fn normalize_portwatch_interval(raw: &str) -> Option<&'static str> {
@@ -57,7 +72,6 @@ pub fn portwatch_interval_label(interval: &str) -> &'static str {
         _ => "Daily",
     }
 }
-
 /// Store/DLC entitlement toggles controlling `LARP_OWNED` on launch (`PLAY.cmd:213`).
 /// Defaults match `PLAY.cmd` parity verbatim (`9PN4LLBR8RCH,9PLVSSH8849X`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -174,6 +188,25 @@ pub struct LauncherPrefs {
     /// Custom active saves folder for Series S (linked via NTFS junction from `data-series-s\7952987A\saves`).
     #[serde(default)]
     pub custom_saves_dir_s: Option<String>,
+    /// Active UI theme ID (built-in slug or custom `.launcher/themes/<slug>.json` ID).
+    #[serde(default = "default_active_theme")]
+    pub active_theme: String,
+    /// Foreground-only XInput controller UI navigation (default `false`; 0% idle CPU when OFF).
+    #[serde(default)]
+    pub controller_nav_enabled: bool,
+    /// Native Win32 named-pipe / Linux Unix-socket Discord Rich Presence (default `false`; 0 threads when OFF).
+    #[serde(default)]
+    pub discord_rpc_enabled: bool,
+    /// Optional custom Discord Application Client ID (blank uses built-in default GTA6HUST ID).
+    #[serde(default)]
+    pub discord_client_id: String,
+    /// Automatic launcher update check on startup via GitHub Releases HTTPS (default `false`).
+    /// When `false`, ZERO outbound launcher update requests occur unless manually triggered.
+    #[serde(default)]
+    pub auto_update_enabled: bool,
+    /// Optional custom PC runner executable override (None = use active runner's default executable).
+    #[serde(default)]
+    pub custom_executable_override: Option<String>,
     /// Explicit ON / OFF switch for PortWatch VI live feed tracking (default `true`).
     /// When `false`, ZERO background PortWatch HTTP requests are made.
     #[serde(default = "default_true")]
@@ -182,6 +215,9 @@ pub struct LauncherPrefs {
     /// `"6h"`, `"12h"`, `"daily"` [default], `"weekly"`).
     #[serde(default = "default_portwatch_interval")]
     pub portwatch_update_interval: String,
+    /// Launcher viewport layout ergonomics on ultrawide monitors (`compact_centered` | `full_width`).
+    #[serde(default = "default_ultrawide_layout")]
+    pub ultrawide_layout_mode: String,
     /// UI preferences (last view, console drawer height, expert mode toggle, etc.).
     #[serde(default = "default_ui_prefs")]
     pub ui: Value,
@@ -209,8 +245,15 @@ impl Default for LauncherPrefs {
             save_backup_dir: None,
             custom_saves_dir_x: None,
             custom_saves_dir_s: None,
+            active_theme: default_active_theme(),
+            controller_nav_enabled: false,
+            discord_rpc_enabled: false,
+            discord_client_id: String::new(),
+            auto_update_enabled: false,
+            custom_executable_override: None,
             portwatch_enabled: true,
             portwatch_update_interval: default_portwatch_interval(),
+            ultrawide_layout_mode: default_ultrawide_layout(),
             ui: default_ui_prefs(),
         }
     }

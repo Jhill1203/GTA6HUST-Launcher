@@ -45,8 +45,8 @@ pub fn show(ctx: &egui::Context, state: &mut SharedAppState) {
 
     let mut close_modal = false;
     let modal_frame = egui::Frame::window(&ctx.style_of(egui::Theme::Dark))
-        .fill(theme::BG_SURFACE_1)
-        .stroke(Stroke::new(1.2, theme::BORDER_PINK_GLOW))
+        .fill(theme::bg_surface_1())
+        .stroke(Stroke::new(1.2, theme::border_pink_glow()))
         .corner_radius(CornerRadius::same(theme::RADIUS_LG));
 
     Window::new(format!("{title} ({total})"))
@@ -62,7 +62,7 @@ pub fn show(ctx: &egui::Context, state: &mut SharedAppState) {
             ui.label(
                 RichText::new(subtitle)
                     .font(theme::font_body(13.0))
-                    .color(theme::TEXT_SECONDARY),
+                    .color(theme::text_secondary()),
             );
             ui.add_space(8.0);
 
@@ -84,7 +84,7 @@ pub fn show(ctx: &egui::Context, state: &mut SharedAppState) {
                         ui.label(
                             RichText::new("No pending changes.")
                                 .font(theme::font_body(12.5))
-                                .color(theme::TEXT_MUTED),
+                                .color(theme::text_muted()),
                         );
                     }
                     for draft in state.dirty_drafts.values() {
@@ -94,7 +94,7 @@ pub fn show(ctx: &egui::Context, state: &mut SharedAppState) {
                                 ui.label(
                                     RichText::new(&draft.label)
                                         .font(theme::font_semibold(13.0))
-                                        .color(theme::TEXT_PRIMARY),
+                                        .color(theme::text_primary()),
                                 );
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
@@ -111,13 +111,13 @@ pub fn show(ctx: &egui::Context, state: &mut SharedAppState) {
                                 ui.add_space(4.0);
                                 for line in draft.summary_lines.iter().take(24) {
                                     let col = if line.starts_with('+') {
-                                        theme::ACCENT_MINT
+                                        theme::accent_mint()
                                     } else if line.starts_with('-') {
-                                        theme::ACCENT_CRIMSON
+                                        theme::accent_crimson()
                                     } else if line.contains("->") {
-                                        theme::ACCENT_TEAL
+                                        theme::accent_teal()
                                     } else {
-                                        theme::TEXT_SECONDARY
+                                        theme::text_secondary()
                                     };
                                     ui.label(
                                         RichText::new(line)
@@ -132,7 +132,7 @@ pub fn show(ctx: &egui::Context, state: &mut SharedAppState) {
                                             draft.summary_lines.len() - 24
                                         ))
                                         .font(theme::font_mono(11.0))
-                                        .color(theme::TEXT_MUTED),
+                                        .color(theme::text_muted()),
                                     );
                                 }
                             }

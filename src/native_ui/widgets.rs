@@ -20,29 +20,29 @@ pub enum BadgeTone {
 impl BadgeTone {
     pub fn accent(self) -> Color32 {
         match self {
-            BadgeTone::Pink => theme::ACCENT_PINK,
-            BadgeTone::Coral => theme::ACCENT_CORAL,
-            BadgeTone::Gold => theme::ACCENT_GOLD,
-            BadgeTone::Violet => theme::ACCENT_VIOLET,
-            BadgeTone::Teal => theme::ACCENT_TEAL,
-            BadgeTone::Mint => theme::ACCENT_MINT,
-            BadgeTone::Crimson => theme::ACCENT_CRIMSON,
-            BadgeTone::Muted => theme::TEXT_MUTED,
-            BadgeTone::Neutral => theme::TEXT_SECONDARY,
+            BadgeTone::Pink => theme::accent_pink(),
+            BadgeTone::Coral => theme::accent_coral(),
+            BadgeTone::Gold => theme::accent_gold(),
+            BadgeTone::Violet => theme::accent_violet(),
+            BadgeTone::Teal => theme::accent_teal(),
+            BadgeTone::Mint => theme::accent_mint(),
+            BadgeTone::Crimson => theme::accent_crimson(),
+            BadgeTone::Muted => theme::text_muted(),
+            BadgeTone::Neutral => theme::text_secondary(),
         }
     }
 
     pub fn fill(self) -> Color32 {
         match self {
-            BadgeTone::Muted => theme::with_alpha(theme::BG_SURFACE_3, 180),
-            BadgeTone::Neutral => theme::BG_SURFACE_2,
+            BadgeTone::Muted => theme::with_alpha(theme::bg_surface_3(), 180),
+            BadgeTone::Neutral => theme::bg_surface_2(),
             other => theme::with_alpha(other.accent(), 36),
         }
     }
 
     pub fn border(self) -> Color32 {
         match self {
-            BadgeTone::Muted | BadgeTone::Neutral => theme::BORDER_SUBTLE,
+            BadgeTone::Muted | BadgeTone::Neutral => theme::border_subtle(),
             other => theme::with_alpha(other.accent(), 110),
         }
     }
@@ -69,26 +69,32 @@ pub fn gradient_cta_button(
         let hovered = enabled && resp.hovered();
         let pressed = enabled && resp.is_pointer_button_down_on();
 
+        let base_left = theme::cta_left();
+        let base_mid = theme::cta_mid();
+        let base_right = theme::cta_right();
+
         let (c_left, c_mid, c_right) = if !enabled {
+            let s3 = theme::bg_surface_3();
+            let s2 = theme::bg_surface_2();
             (
-                Color32::from_rgb(0x3D, 0x2F, 0x52),
-                Color32::from_rgb(0x35, 0x28, 0x48),
-                Color32::from_rgb(0x2F, 0x23, 0x40),
+                lerp_color32(s3, s2, 0.2),
+                lerp_color32(s3, s2, 0.55),
+                s2,
             )
         } else if pressed {
             (
-                Color32::from_rgb(0xD9, 0x39, 0x84),
-                Color32::from_rgb(0xE8, 0x59, 0x4A),
-                Color32::from_rgb(0xEB, 0x98, 0x32),
+                darken_color(base_left, 0.14),
+                darken_color(base_mid, 0.14),
+                darken_color(base_right, 0.14),
             )
         } else if hovered {
             (
-                Color32::from_rgb(0xFF, 0x5C, 0xAA),
-                Color32::from_rgb(0xFF, 0x7D, 0x6D),
-                Color32::from_rgb(0xFF, 0xBE, 0x5A),
+                lighten_color(base_left, 0.14),
+                lighten_color(base_mid, 0.14),
+                lighten_color(base_right, 0.14),
             )
         } else {
-            (theme::ACCENT_PINK, theme::ACCENT_CORAL, theme::ACCENT_GOLD)
+            (base_left, base_mid, base_right)
         };
 
         // Subtle outer glow on hover
@@ -96,7 +102,7 @@ pub fn gradient_cta_button(
             painter.rect_filled(
                 rect.expand(2.0),
                 CornerRadius::same(12),
-                theme::with_alpha(theme::ACCENT_PINK, 45),
+                theme::with_alpha(base_left, 45),
             );
         }
 
@@ -112,16 +118,16 @@ pub fn gradient_cta_button(
                 if enabled {
                     Color32::from_rgba_unmultiplied(255, 255, 255, if hovered { 110 } else { 55 })
                 } else {
-                    theme::BORDER_SUBTLE
+                    theme::border_subtle()
                 },
             ),
             StrokeKind::Inside,
         );
 
         let text_color = if enabled {
-            Color32::from_rgb(0x11, 0x08, 0x1A)
+            contrast_text_on(c_mid)
         } else {
-            theme::TEXT_MUTED
+            theme::text_muted()
         };
 
         if let Some(sub) = sublabel {
@@ -154,6 +160,23 @@ pub fn gradient_cta_button(
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     resp
+}
+
+fn lighten_color(c: Color32, amount: f32) -> Color32 {
+    lerp_color32(c, Color32::WHITE, amount.clamp(0.0, 1.0))
+}
+
+fn darken_color(c: Color32, amount: f32) -> Color32 {
+    lerp_color32(c, Color32::BLACK, amount.clamp(0.0, 1.0))
+}
+
+fn contrast_text_on(bg: Color32) -> Color32 {
+    let luma = 0.2126 * (bg.r() as f32) + 0.7152 * (bg.g() as f32) + 0.0722 * (bg.b() as f32);
+    if luma >= 120.0 {
+        Color32::from_rgb(0x11, 0x08, 0x1A)
+    } else {
+        Color32::from_rgb(0xFC, 0xFA, 0xFF)
+    }
 }
 
 fn lerp_color32(a: Color32, b: Color32, t: f32) -> Color32 {
@@ -356,10 +379,10 @@ pub fn secondary_button(ui: &mut Ui, label: &str) -> Response {
     let btn = egui::Button::new(
         RichText::new(label)
             .font(theme::font_semibold(12.5))
-            .color(theme::TEXT_PRIMARY),
+            .color(theme::text_primary()),
     )
-    .fill(theme::BG_SURFACE_2)
-    .stroke(Stroke::new(1.0, theme::BORDER_STRONG))
+    .fill(theme::bg_surface_2())
+    .stroke(Stroke::new(1.0, theme::border_strong()))
     .corner_radius(CornerRadius::same(8));
     ui.add(btn)
 }
@@ -384,7 +407,7 @@ pub fn ghost_button(ui: &mut Ui, label: &str) -> Response {
     let btn = egui::Button::new(
         RichText::new(label)
             .font(theme::font_body(12.5))
-            .color(theme::TEXT_SECONDARY),
+            .color(theme::text_secondary()),
     )
     .fill(Color32::TRANSPARENT)
     .stroke(Stroke::NONE)
@@ -409,8 +432,8 @@ pub fn pill_badge(ui: &mut Ui, text: &str, tone: BadgeTone) {
 
 pub fn card_frame() -> Frame {
     Frame::new()
-        .fill(theme::BG_SURFACE_1)
-        .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+        .fill(theme::bg_surface_1())
+        .stroke(Stroke::new(1.0, theme::border_subtle()))
         .corner_radius(CornerRadius::same(theme::RADIUS_MD))
         .inner_margin(Margin::same(14))
 }
@@ -442,13 +465,13 @@ pub fn section_header(ui: &mut Ui, title: &str, subtitle: Option<&str>) {
         ui.label(
             RichText::new(title)
                 .font(theme::font_display(16.0))
-                .color(theme::TEXT_PRIMARY),
+                .color(theme::text_primary()),
         );
         if let Some(sub) = subtitle {
             ui.label(
                 RichText::new(sub)
                     .font(theme::font_body(12.0))
-                    .color(theme::TEXT_MUTED),
+                    .color(theme::text_muted()),
             );
         }
     });
@@ -473,18 +496,18 @@ pub fn toggle_switch(ui: &mut Ui, value: &mut bool, enabled: bool) -> Response {
         let painter = ui.painter();
         let radius = rect.height() * 0.5;
         let bg = if !enabled {
-            theme::BG_SURFACE_2
+            theme::bg_surface_2()
         } else if *value {
-            theme::with_alpha(theme::ACCENT_TEAL, 195)
+            theme::with_alpha(theme::accent_teal(), 195)
         } else {
-            theme::BG_SURFACE_3
+            theme::bg_surface_3()
         };
         let border = if enabled && resp.hovered() {
-            theme::BORDER_PINK_GLOW
+            theme::border_pink_glow()
         } else if *value && enabled {
-            theme::ACCENT_TEAL
+            theme::accent_teal()
         } else {
-            theme::BORDER_STRONG
+            theme::border_strong()
         };
         painter.rect_filled(rect, CornerRadius::same(radius as u8), bg);
         painter.rect_stroke(
@@ -495,9 +518,9 @@ pub fn toggle_switch(ui: &mut Ui, value: &mut bool, enabled: bool) -> Response {
         );
         let cx = egui::lerp((rect.left() + radius)..=(rect.right() - radius), how_on);
         let thumb_color = if enabled {
-            theme::TEXT_PRIMARY
+            theme::text_primary()
         } else {
-            theme::TEXT_MUTED
+            theme::text_muted()
         };
         painter.circle_filled(Pos2::new(cx, rect.center().y), radius - 3.0, thumb_color);
     }
@@ -517,8 +540,8 @@ pub fn segmented_control<T: PartialEq + Copy>(
 ) -> bool {
     let mut changed = false;
     Frame::new()
-        .fill(theme::BG_INPUT)
-        .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+        .fill(theme::bg_input())
+        .stroke(Stroke::new(1.0, theme::border_subtle()))
         .corner_radius(CornerRadius::same(9))
         .inner_margin(Margin::same(3))
         .show(ui, |ui| {
@@ -527,21 +550,21 @@ pub fn segmented_control<T: PartialEq + Copy>(
                 for &(val, label) in options {
                     let selected = *current == val;
                     let fill = if selected {
-                        theme::with_alpha(theme::ACCENT_PINK, 52)
+                        theme::with_alpha(theme::accent_pink(), 52)
                     } else {
                         Color32::TRANSPARENT
                     };
                     let stroke = if selected {
-                        Stroke::new(1.0, theme::with_alpha(theme::ACCENT_PINK, 165))
+                        Stroke::new(1.0, theme::with_alpha(theme::accent_pink(), 165))
                     } else {
                         Stroke::NONE
                     };
                     let txt_col = if !enabled {
-                        theme::TEXT_MUTED
+                        theme::text_muted()
                     } else if selected {
-                        theme::TEXT_PRIMARY
+                        theme::text_primary()
                     } else {
-                        theme::TEXT_SECONDARY
+                        theme::text_secondary()
                     };
                     let btn = egui::Button::new(
                         RichText::new(label)
@@ -590,7 +613,7 @@ pub fn callout_banner(
                         ui.label(
                             RichText::new(body)
                                 .font(theme::font_body(12.0))
-                                .color(theme::TEXT_SECONDARY),
+                                .color(theme::text_secondary()),
                         );
                     }
                 });
@@ -608,14 +631,14 @@ pub fn callout_banner(
 
 /// Tactile beveled keycap chip for Controls Lab & Mod Hotkeys.
 pub fn keycap_chip(ui: &mut Ui, text: &str, highlight: Option<Color32>) -> Response {
-    let stroke_col = highlight.unwrap_or(theme::BORDER_STRONG);
+    let stroke_col = highlight.unwrap_or(theme::border_strong());
     let fill_col = highlight
         .map(|c| theme::with_alpha(c, 35))
-        .unwrap_or(theme::BG_SURFACE_3);
+        .unwrap_or(theme::bg_surface_3());
     let btn = egui::Button::new(
         RichText::new(text)
             .font(theme::font_mono(12.0))
-            .color(highlight.unwrap_or(theme::TEXT_PRIMARY)),
+            .color(highlight.unwrap_or(theme::text_primary())),
     )
     .fill(fill_col)
     .stroke(Stroke::new(1.0, stroke_col))
@@ -637,13 +660,13 @@ pub fn empty_state(
             ui.label(
                 RichText::new(title)
                     .font(theme::font_display(15.5))
-                    .color(theme::TEXT_PRIMARY),
+                    .color(theme::text_primary()),
             );
             ui.add_space(4.0);
             ui.label(
                 RichText::new(description)
                     .font(theme::font_body(12.5))
-                    .color(theme::TEXT_MUTED),
+                    .color(theme::text_muted()),
             );
             if let Some(lbl) = action_label {
                 ui.add_space(12.0);
@@ -663,7 +686,7 @@ pub fn loading_spinner_row(ui: &mut Ui, label: &str) {
         ui.label(
             RichText::new(label)
                 .font(theme::font_body(13.0))
-                .color(theme::TEXT_SECONDARY),
+                .color(theme::text_secondary()),
         );
     });
 }
@@ -702,7 +725,7 @@ pub fn paint_cover_image_cropped(
     painter.rect_stroke(
         rect,
         rounding,
-        Stroke::new(1.0, theme::BORDER_SUBTLE),
+        Stroke::new(1.0, theme::border_subtle()),
         StrokeKind::Inside,
     );
 }

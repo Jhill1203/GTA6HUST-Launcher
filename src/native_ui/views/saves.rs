@@ -194,7 +194,7 @@ impl SavesView {
             ui.label(
                 RichText::new("Save Vault & Folder Routing")
                     .font(theme::font_display(18.0))
-                    .color(theme::TEXT_PRIMARY),
+                    .color(theme::text_primary()),
             );
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -247,7 +247,7 @@ impl SavesView {
                 "Back up, restore, import, or copy GTA VI saves — and pick custom folders for both backups and active game saves.",
             )
             .font(theme::font_body(12.0))
-            .color(theme::TEXT_MUTED),
+            .color(theme::text_muted()),
         );
 
         if self.busy {
@@ -270,21 +270,21 @@ impl SavesView {
         // 1. Cross-Console Copy Strip
         if self.show_copy_panel {
             ui.add_space(8.0);
-            widgets::accent_card(ui, theme::ACCENT_VIOLET, |ui| {
+            widgets::accent_card(ui, theme::accent_violet(), |ui| {
                 ui.set_min_width(ui.available_width());
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
                         ui.label(
                             RichText::new("Copy Saves Between Series X & Series S")
                                 .font(theme::font_semibold(13.5))
-                                .color(theme::TEXT_PRIMARY),
+                                .color(theme::text_primary()),
                         );
                         ui.label(
                             RichText::new(
                                 "Automatically creates a pre-copy safety .zip of the destination console before swapping atomically. Custom folder junctions are preserved.",
                             )
                             .font(theme::font_body(12.0))
-                            .color(theme::TEXT_SECONDARY),
+                            .color(theme::text_secondary()),
                         );
                     });
                 });
@@ -343,31 +343,31 @@ impl SavesView {
         if let Some(mut imp) = self.pending_import.clone() {
             ui.add_space(8.0);
             let mut keep_open = true;
-            widgets::accent_card(ui, theme::ACCENT_TEAL, |ui| {
+            widgets::accent_card(ui, theme::accent_teal(), |ui| {
                 ui.set_min_width(ui.available_width());
                 ui.label(
                     RichText::new("Confirm External Save Archive Import")
                         .font(theme::font_semibold(13.5))
-                        .color(theme::ACCENT_TEAL),
+                        .color(theme::accent_teal()),
                 );
                 ui.label(
                     RichText::new(&imp.zip_path)
                         .font(theme::font_mono(11.5))
-                        .color(theme::TEXT_SECONDARY),
+                        .color(theme::text_secondary()),
                 );
                 ui.label(
                     RichText::new(
                         "Zip-slip & Hustler manifest integrity are verified before modifying disk. A pre-import safety backup of the target console is created first.",
                     )
                     .font(theme::font_body(12.0))
-                    .color(theme::TEXT_MUTED),
+                    .color(theme::text_muted()),
                 );
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     ui.label(
                         RichText::new("Target Console:")
                             .font(theme::font_semibold(12.0))
-                            .color(theme::TEXT_SECONDARY),
+                            .color(theme::text_secondary()),
                     );
                     widgets::segmented_control(
                         ui,
@@ -421,9 +421,9 @@ impl SavesView {
             ui.add_space(8.0);
             let mut keep_open = true;
             let accent = if chg.conflict_notice.is_some() {
-                theme::ACCENT_GOLD
+                theme::accent_gold()
             } else {
-                theme::ACCENT_PINK
+                theme::accent_pink()
             };
             widgets::accent_card(ui, accent, |ui| {
                 ui.set_min_width(ui.available_width());
@@ -440,20 +440,20 @@ impl SavesView {
                 ui.label(
                     RichText::new(title)
                         .font(theme::font_semibold(13.5))
-                        .color(theme::TEXT_PRIMARY),
+                        .color(theme::text_primary()),
                 );
                 if let Some(ref dest) = chg.new_path {
                     ui.label(
                         RichText::new(format!("Destination: {dest}"))
                             .font(theme::font_mono(11.5))
-                            .color(theme::ACCENT_TEAL),
+                            .color(theme::accent_teal()),
                     );
                     ui.label(
                         RichText::new(
                             "Links data\\7952987A\\saves via a non-admin NTFS Directory Junction so both the Launcher and PLAY.cmd save directly here while keeping settings.ini, locks, and VISE mods untouched. A pre-move safety .zip backup is created first.",
                         )
                         .font(theme::font_body(12.0))
-                        .color(theme::TEXT_SECONDARY),
+                        .color(theme::text_secondary()),
                     );
                 } else {
                     ui.label(
@@ -461,7 +461,7 @@ impl SavesView {
                             "Removes ONLY the NTFS junction reparse point (your custom folder's files stay untouched) and restores a normal saves\\ directory inside the launcher root.",
                         )
                         .font(theme::font_body(12.0))
-                        .color(theme::TEXT_SECONDARY),
+                        .color(theme::text_secondary()),
                     );
                 }
 
@@ -615,8 +615,8 @@ impl SavesView {
         let can_mutate = !running && !self.busy;
         let is_active_tier = self.active_console == tier;
         let accent = match tier {
-            ConsoleTier::SeriesX => theme::ACCENT_TEAL,
-            ConsoleTier::SeriesS => theme::ACCENT_GOLD,
+            ConsoleTier::SeriesX => theme::accent_teal(),
+            ConsoleTier::SeriesS => theme::accent_gold(),
         };
 
         widgets::accent_card(ui, accent, |ui| {
@@ -627,7 +627,7 @@ impl SavesView {
                 ui.label(
                     RichText::new(format!("{} Saves", tier.display_name()))
                         .font(theme::font_display(15.5))
-                        .color(theme::TEXT_PRIMARY),
+                        .color(theme::text_primary()),
                 );
                 if is_active_tier {
                     widgets::pill_badge(ui, "Active Tier", BadgeTone::Pink);
@@ -650,7 +650,7 @@ impl SavesView {
                         "No save files yet — Hustler auto-copies from the other console on first launch, or use Copy X <-> S / Restore below.",
                     )
                     .font(theme::font_body(12.0))
-                    .color(theme::TEXT_MUTED),
+                    .color(theme::text_muted()),
                 );
             } else {
                 let updated = info
@@ -668,7 +668,7 @@ impl SavesView {
                         updated
                     ))
                     .font(theme::font_body(12.0))
-                    .color(theme::TEXT_SECONDARY),
+                    .color(theme::text_secondary()),
                 );
             }
 
@@ -694,8 +694,8 @@ impl SavesView {
 
             // Active Folder Routing Box
             Frame::new()
-                .fill(theme::BG_INPUT)
-                .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                .fill(theme::bg_input())
+                .stroke(Stroke::new(1.0, theme::border_subtle()))
                 .corner_radius(CornerRadius::same(8))
                 .inner_margin(Margin::symmetric(10, 8))
                 .show(ui, |ui| {
@@ -704,14 +704,14 @@ impl SavesView {
                         ui.label(
                             RichText::new("ACTIVE SAVE FOLDER")
                                 .font(theme::font_semibold(10.0))
-                                .color(theme::TEXT_MUTED),
+                                .color(theme::text_muted()),
                         );
                         if let Some(free) = info.free_bytes {
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 ui.label(
                                     RichText::new(format!("{} free", format_bytes(free)))
                                         .font(theme::font_mono(10.5))
-                                        .color(theme::TEXT_MUTED),
+                                        .color(theme::text_muted()),
                                 );
                             });
                         }
@@ -721,9 +721,9 @@ impl SavesView {
                         RichText::new(truncate_middle(&info.active_path, 58))
                             .font(theme::font_mono(11.5))
                             .color(if info.junction_active {
-                                theme::ACCENT_TEAL
+                                theme::accent_teal()
                             } else {
-                                theme::TEXT_PRIMARY
+                                theme::text_primary()
                             }),
                     );
                     if info.junction_active {
@@ -869,7 +869,7 @@ impl SavesView {
                         ui.label(
                             RichText::new("SAVE BACKUP DESTINATION FOLDER")
                                 .font(theme::font_semibold(10.5))
-                                .color(theme::TEXT_MUTED),
+                                .color(theme::text_muted()),
                         );
                         if bd.is_custom {
                             widgets::pill_badge(ui, "Custom Backup Folder", BadgeTone::Violet);
@@ -880,7 +880,7 @@ impl SavesView {
                             ui.label(
                                 RichText::new(format!("{} free", format_bytes(free)))
                                     .font(theme::font_mono(10.5))
-                                    .color(theme::TEXT_MUTED),
+                                    .color(theme::text_muted()),
                             );
                         }
                     });
@@ -888,7 +888,7 @@ impl SavesView {
                     ui.label(
                         RichText::new(&bd.path)
                             .font(theme::font_mono(12.0))
-                            .color(theme::TEXT_PRIMARY),
+                            .color(theme::text_primary()),
                     )
                     .on_hover_text(format!("Default path: {}", bd.default_path));
                 });
@@ -949,7 +949,7 @@ impl SavesView {
 
         // Pending Restore Confirmation Banner
         if let Some(rest) = self.pending_restore.clone() {
-            widgets::accent_card(ui, theme::ACCENT_GOLD, |ui| {
+            widgets::accent_card(ui, theme::accent_gold(), |ui| {
                 ui.set_min_width(ui.available_width());
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
@@ -959,7 +959,7 @@ impl SavesView {
                                 rest.target_console.display_name()
                             ))
                             .font(theme::font_semibold(13.5))
-                            .color(theme::ACCENT_GOLD),
+                            .color(theme::accent_gold()),
                         );
                         ui.label(
                             RichText::new(format!(
@@ -970,14 +970,14 @@ impl SavesView {
                                 if rest.is_legacy { " · Read-Only Legacy Archive" } else { "" }
                             ))
                             .font(theme::font_body(12.0))
-                            .color(theme::TEXT_PRIMARY),
+                            .color(theme::text_primary()),
                         );
                         ui.label(
                             RichText::new(
                                 "A pre-restore safety .zip backup of the target console's current saves will be created automatically before swapping.",
                             )
                             .font(theme::font_body(11.5))
-                            .color(theme::TEXT_SECONDARY),
+                            .color(theme::text_secondary()),
                         );
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1013,19 +1013,19 @@ impl SavesView {
 
         // Pending Delete Confirmation Banner
         if let Some(del) = self.pending_delete.clone() {
-            widgets::accent_card(ui, theme::ACCENT_CRIMSON, |ui| {
+            widgets::accent_card(ui, theme::accent_crimson(), |ui| {
                 ui.set_min_width(ui.available_width());
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
                         ui.label(
                             RichText::new("Confirm Delete Launcher Backup")
                                 .font(theme::font_semibold(13.0))
-                                .color(theme::ACCENT_CRIMSON),
+                                .color(theme::accent_crimson()),
                         );
                         ui.label(
                             RichText::new(format!("Permanently delete `{}`?", del.label))
                                 .font(theme::font_body(12.0))
-                                .color(theme::TEXT_SECONDARY),
+                                .color(theme::text_secondary()),
                         );
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1063,7 +1063,7 @@ impl SavesView {
             ui.label(
                 RichText::new("SAVE BACKUP SNAPSHOTS & ARCHIVES")
                     .font(theme::font_semibold(11.5))
-                    .color(theme::ACCENT_TEAL),
+                    .color(theme::accent_teal()),
             );
             ui.add_space(8.0);
             widgets::segmented_control(
@@ -1129,8 +1129,8 @@ impl SavesView {
         can_mutate: bool,
     ) {
         Frame::new()
-            .fill(theme::BG_SURFACE_1)
-            .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+            .fill(theme::bg_surface_1())
+            .stroke(Stroke::new(1.0, theme::border_subtle()))
             .corner_radius(CornerRadius::same(10))
             .inner_margin(Margin::symmetric(12, 10))
             .show(ui, |ui| {
@@ -1141,7 +1141,7 @@ impl SavesView {
                             ui.label(
                                 RichText::new(&rec.label)
                                     .font(theme::font_semibold(13.0))
-                                    .color(theme::TEXT_PRIMARY),
+                                    .color(theme::text_primary()),
                             );
                             match rec.console.as_deref() {
                                 Some("x") => widgets::pill_badge(ui, "Series X", BadgeTone::Teal),
@@ -1184,7 +1184,7 @@ impl SavesView {
                                 sha_str
                             ))
                             .font(theme::font_mono(11.0))
-                            .color(theme::TEXT_MUTED),
+                            .color(theme::text_muted()),
                         )
                         .on_hover_text(&rec.path);
                     });
@@ -1571,8 +1571,8 @@ impl LauncherView for SavesView {
 
 fn render_slot_row(ui: &mut Ui, slot: &SaveSlotInfo) {
     Frame::new()
-        .fill(theme::BG_SURFACE_2)
-        .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+        .fill(theme::bg_surface_2())
+        .stroke(Stroke::new(1.0, theme::border_subtle()))
         .corner_radius(CornerRadius::same(7))
         .inner_margin(Margin::symmetric(8, 5))
         .show(ui, |ui| {
@@ -1589,7 +1589,7 @@ fn render_slot_row(ui: &mut Ui, slot: &SaveSlotInfo) {
                 ui.label(
                     RichText::new(&slot.display_label)
                         .font(theme::font_semibold(12.0))
-                        .color(theme::TEXT_PRIMARY),
+                        .color(theme::text_primary()),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if slot.healthy {
@@ -1605,7 +1605,7 @@ fn render_slot_row(ui: &mut Ui, slot: &SaveSlotInfo) {
                     ui.label(
                         RichText::new(format!("{ver_info} · {}", format_bytes(slot.latest_bytes)))
                             .font(theme::font_mono(10.5))
-                            .color(theme::TEXT_MUTED),
+                            .color(theme::text_muted()),
                     );
                 });
             });

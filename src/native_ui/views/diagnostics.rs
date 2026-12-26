@@ -416,8 +416,8 @@ impl DiagnosticsView {
             // Virtualized O(1) ANSI Log Viewport using show_rows
             let viewport_h = (ui.available_height() - 18.0).clamp(320.0, 620.0);
             Frame::new()
-                .fill(theme::BG_INPUT)
-                .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                .fill(theme::bg_input())
+                .stroke(Stroke::new(1.0, theme::border_subtle()))
                 .corner_radius(CornerRadius::same(8))
                 .inner_margin(Margin::symmetric(10, 8))
                 .show(ui, |ui| {
@@ -435,7 +435,7 @@ impl DiagnosticsView {
                         ui.label(
                             RichText::new("No matching log entries.")
                                 .font(theme::font_mono(12.0))
-                                .color(theme::TEXT_MUTED),
+                                .color(theme::text_muted()),
                         );
                         return;
                     }
@@ -461,9 +461,9 @@ impl DiagnosticsView {
                             if let Some(raw) = self.log_lines.get(line_idx) {
                                 let sev = classify_log_line(raw);
                                 let default_col = match sev {
-                                    LineSeverity::Error => theme::ACCENT_CRIMSON,
-                                    LineSeverity::Warn | LineSeverity::Hitch => theme::ACCENT_GOLD,
-                                    LineSeverity::Info => theme::TEXT_SECONDARY,
+                                    LineSeverity::Error => theme::accent_crimson(),
+                                    LineSeverity::Warn | LineSeverity::Hitch => theme::accent_gold(),
+                                    LineSeverity::Info => theme::text_secondary(),
                                 };
                                 let job = ansi::ansi_line_to_layout_job(raw, 11.8, default_col);
                                 ui.add(egui::Label::new(job).extend());
@@ -574,14 +574,14 @@ impl DiagnosticsView {
                                             _ => BadgeTone::Neutral,
                                         };
                                         let fill = if is_sel {
-                                            theme::with_alpha(theme::ACCENT_TEAL, 26)
+                                            theme::with_alpha(theme::accent_teal(), 26)
                                         } else {
-                                            theme::BG_SURFACE_2
+                                            theme::bg_surface_2()
                                         };
                                         let border = if is_sel {
-                                            theme::ACCENT_TEAL
+                                            theme::accent_teal()
                                         } else {
-                                            theme::BORDER_SUBTLE
+                                            theme::border_subtle()
                                         };
 
                                         let resp = Frame::new()
@@ -620,7 +620,7 @@ impl DiagnosticsView {
                                                                     b.files.len()
                                                                 ))
                                                                 .font(theme::font_mono(10.5))
-                                                                .color(theme::TEXT_MUTED),
+                                                                .color(theme::text_muted()),
                                                             );
                                                         },
                                                     );
@@ -629,7 +629,7 @@ impl DiagnosticsView {
                                                 ui.label(
                                                     RichText::new(&b.reason)
                                                         .font(theme::font_semibold(12.5))
-                                                        .color(theme::TEXT_PRIMARY),
+                                                        .color(theme::text_primary()),
                                                 );
                                                 ui.label(
                                                     RichText::new(format!(
@@ -638,7 +638,7 @@ impl DiagnosticsView {
                                                         b.id
                                                     ))
                                                     .font(theme::font_mono(10.5))
-                                                    .color(theme::TEXT_MUTED),
+                                                    .color(theme::text_muted()),
                                                 );
                                             })
                                             .response;
@@ -654,7 +654,7 @@ impl DiagnosticsView {
                                                 ui.painter().rect_stroke(
                                                     resp.rect,
                                                     CornerRadius::same(8),
-                                                    Stroke::new(1.0, theme::BORDER_PINK_GLOW),
+                                                    Stroke::new(1.0, theme::border_pink_glow()),
                                                     StrokeKind::Inside,
                                                 );
                                             }
@@ -782,7 +782,7 @@ impl DiagnosticsView {
                                             ui.label(
                                                 RichText::new(&df.rel_path)
                                                     .font(theme::font_mono(12.0))
-                                                    .color(theme::TEXT_PRIMARY),
+                                                    .color(theme::text_primary()),
                                             );
                                             if df.identical {
                                                 widgets::pill_badge(
@@ -805,24 +805,24 @@ impl DiagnosticsView {
                                                 short_sha(&df.live_sha256)
                                             ))
                                             .font(theme::font_mono(10.0))
-                                            .color(theme::TEXT_MUTED),
+                                            .color(theme::text_muted()),
                                         );
                                         if !df.identical && !df.lines.is_empty() {
                                             ui.add_space(4.0);
                                             Frame::new()
-                                                .fill(theme::BG_INPUT)
-                                                .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                                                .fill(theme::bg_input())
+                                                .stroke(Stroke::new(1.0, theme::border_subtle()))
                                                 .corner_radius(CornerRadius::same(7))
                                                 .inner_margin(Margin::same(8))
                                                 .show(ui, |ui| {
                                                     ui.set_min_width(ui.available_width());
                                                     for line in df.lines.iter().take(250) {
                                                         let col = if line.starts_with('+') {
-                                                            theme::ACCENT_MINT
+                                                            theme::accent_mint()
                                                         } else if line.starts_with('-') {
-                                                            theme::ACCENT_CRIMSON
+                                                            theme::accent_crimson()
                                                         } else {
-                                                            theme::TEXT_SECONDARY
+                                                            theme::text_secondary()
                                                         };
                                                         ui.label(
                                                             RichText::new(line)
@@ -950,7 +950,7 @@ impl DiagnosticsView {
                         ui.label(
                             RichText::new("Xbox Series Game Folder (game-dir.txt — Read-Only)")
                                 .font(theme::font_semibold(12.0))
-                                .color(theme::TEXT_SECONDARY),
+                                .color(theme::text_secondary()),
                         );
                         ui.add_space(3.0);
                         ui.horizontal(|ui| {
@@ -1109,8 +1109,8 @@ impl DiagnosticsView {
 
                         for (name, detail, tone, status_txt) in rows {
                             Frame::new()
-                                .fill(theme::BG_SURFACE_2)
-                                .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                                .fill(theme::bg_surface_2())
+                                .stroke(Stroke::new(1.0, theme::border_subtle()))
                                 .corner_radius(CornerRadius::same(7))
                                 .inner_margin(Margin::symmetric(10, 7))
                                 .show(ui, |ui| {
@@ -1121,12 +1121,12 @@ impl DiagnosticsView {
                                             ui.label(
                                                 RichText::new(name)
                                                     .font(theme::font_semibold(12.2))
-                                                    .color(theme::TEXT_PRIMARY),
+                                                    .color(theme::text_primary()),
                                             );
                                             ui.label(
                                                 RichText::new(detail)
                                                     .font(theme::font_mono(10.8))
-                                                    .color(theme::TEXT_MUTED),
+                                                    .color(theme::text_muted()),
                                             );
                                         });
                                         ui.with_layout(
@@ -1739,8 +1739,8 @@ fn classify_log_line(raw: &str) -> LineSeverity {
 
 fn render_cache_row(ui: &mut Ui, title: &str, desc: &str, bytes: u64) {
     Frame::new()
-        .fill(theme::BG_SURFACE_2)
-        .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+        .fill(theme::bg_surface_2())
+        .stroke(Stroke::new(1.0, theme::border_subtle()))
         .corner_radius(CornerRadius::same(8))
         .inner_margin(Margin::symmetric(10, 8))
         .show(ui, |ui| {
@@ -1750,12 +1750,12 @@ fn render_cache_row(ui: &mut Ui, title: &str, desc: &str, bytes: u64) {
                     ui.label(
                         RichText::new(title)
                             .font(theme::font_semibold(12.2))
-                            .color(theme::TEXT_PRIMARY),
+                            .color(theme::text_primary()),
                     );
                     ui.label(
                         RichText::new(desc)
                             .font(theme::font_body(11.0))
-                            .color(theme::TEXT_MUTED),
+                            .color(theme::text_muted()),
                     );
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

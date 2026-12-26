@@ -93,9 +93,9 @@ pub fn render_monitor_topology_card(ui: &mut Ui, state: &mut SharedAppState) {
     let mut action_refresh = false;
 
     let accent = if target_explicit.is_some() {
-        theme::ACCENT_PINK
+        theme::accent_pink()
     } else {
-        theme::ACCENT_TEAL
+        theme::accent_teal()
     };
 
     widgets::accent_card(ui, accent, |ui| {
@@ -172,16 +172,16 @@ pub fn render_monitor_topology_card(ui: &mut Ui, state: &mut SharedAppState) {
             let painter = ui.painter();
 
             // Recessed dark studio surface
-            painter.rect_filled(canvas_rect, CornerRadius::same(10), theme::BG_INPUT);
+            painter.rect_filled(canvas_rect, CornerRadius::same(10), theme::bg_input());
             painter.rect_stroke(
                 canvas_rect,
                 CornerRadius::same(10),
-                Stroke::new(1.0, theme::BORDER_SUBTLE),
+                Stroke::new(1.0, theme::border_subtle()),
                 StrokeKind::Inside,
             );
 
             // Subtle blueprint dot grid across the recessed topology canvas
-            let dot_col = theme::with_alpha(theme::BORDER_STRONG, 85);
+            let dot_col = theme::with_alpha(theme::border_strong(), 85);
             let step = 22.0;
             let mut gx = canvas_rect.left() + 14.0;
             while gx < canvas_rect.right() - 10.0 {
@@ -199,7 +199,7 @@ pub fn render_monitor_topology_card(ui: &mut Ui, state: &mut SharedAppState) {
                     Align2::CENTER_CENTER,
                     "Enumerating Windows displays...",
                     theme::font_body(13.0),
-                    theme::TEXT_MUTED,
+                    theme::text_muted(),
                 );
             } else {
                 let projected = project_monitors_to_canvas(&monitors, canvas_rect);
@@ -245,9 +245,9 @@ pub fn render_monitor_topology_card(ui: &mut Ui, state: &mut SharedAppState) {
                         Vec2::new(stand_w, 3.5),
                     );
                     let stand_col = if is_target {
-                        theme::with_alpha(theme::ACCENT_TEAL, 140)
+                        theme::with_alpha(theme::accent_teal(), 140)
                     } else {
-                        theme::BORDER_STRONG
+                        theme::border_strong()
                     };
                     painter.rect_filled(neck_rect, CornerRadius::same(1), stand_col);
                     painter.rect_filled(base_rect, CornerRadius::same(2), stand_col);
@@ -256,27 +256,27 @@ pub fn render_monitor_topology_card(ui: &mut Ui, state: &mut SharedAppState) {
                     let (fill_col, border_col, border_w) = if is_target && target_explicit.is_some()
                     {
                         (
-                            theme::with_alpha(theme::ACCENT_PINK, if resp.hovered() { 48 } else { 34 }),
-                            theme::ACCENT_PINK,
+                            theme::with_alpha(theme::accent_pink(), if resp.hovered() { 48 } else { 34 }),
+                            theme::accent_pink(),
                             2.0,
                         )
                     } else if is_target {
                         (
-                            theme::with_alpha(theme::ACCENT_TEAL, if resp.hovered() { 46 } else { 30 }),
-                            theme::ACCENT_TEAL,
+                            theme::with_alpha(theme::accent_teal(), if resp.hovered() { 46 } else { 30 }),
+                            theme::accent_teal(),
                             2.0,
                         )
                     } else if resp.hovered() {
-                        (theme::BG_SURFACE_3, theme::BORDER_PINK_GLOW, 1.5)
+                        (theme::bg_surface_3(), theme::border_pink_glow(), 1.5)
                     } else {
-                        (theme::BG_SURFACE_1, theme::BORDER_STRONG, 1.1)
+                        (theme::bg_surface_1(), theme::border_strong(), 1.1)
                     };
 
                     if is_target {
                         let glow = if target_explicit.is_some() {
-                            theme::ACCENT_PINK
+                            theme::accent_pink()
                         } else {
-                            theme::ACCENT_TEAL
+                            theme::accent_teal()
                         };
                         painter.rect_filled(
                             rect.expand(2.0),
@@ -300,9 +300,9 @@ pub fn render_monitor_topology_card(ui: &mut Ui, state: &mut SharedAppState) {
 
                     if is_target {
                         let tag_col = if target_explicit.is_some() {
-                            theme::ACCENT_PINK
+                            theme::accent_pink()
                         } else {
-                            theme::ACCENT_TEAL
+                            theme::accent_teal()
                         };
                         let w = paint_mini_tag(
                             painter,
@@ -320,7 +320,7 @@ pub fn render_monitor_topology_card(ui: &mut Ui, state: &mut SharedAppState) {
                             painter,
                             Pos2::new(tag_x, tag_y),
                             "PRIMARY",
-                            theme::ACCENT_GOLD,
+                            theme::accent_gold(),
                             max_tag_right - tag_x,
                         );
                         if w > 0.0 {
@@ -332,7 +332,7 @@ pub fn render_monitor_topology_card(ui: &mut Ui, state: &mut SharedAppState) {
                             painter,
                             Pos2::new(tag_x, tag_y),
                             "LAUNCHER",
-                            theme::ACCENT_VIOLET,
+                            theme::accent_violet(),
                             max_tag_right - tag_x,
                         );
                         if w > 0.0 {
@@ -343,7 +343,7 @@ pub fn render_monitor_topology_card(ui: &mut Ui, state: &mut SharedAppState) {
                                 painter,
                                 Pos2::new(rect.right() - 7.0, rect.bottom() - 21.0),
                                 "LAUNCHER",
-                                theme::ACCENT_VIOLET,
+                                theme::accent_violet(),
                                 rect.width() - 14.0,
                             );
                         }
@@ -353,7 +353,7 @@ pub fn render_monitor_topology_card(ui: &mut Ui, state: &mut SharedAppState) {
                             painter,
                             Pos2::new(tag_x, tag_y),
                             "LIVE",
-                            theme::ACCENT_MINT,
+                            theme::accent_mint(),
                             max_tag_right - tag_x,
                         );
                         if w == 0.0 {
@@ -361,7 +361,7 @@ pub fn render_monitor_topology_card(ui: &mut Ui, state: &mut SharedAppState) {
                                 painter,
                                 Pos2::new(rect.left() + 7.0, rect.bottom() - 21.0),
                                 "LIVE",
-                                theme::ACCENT_MINT,
+                                theme::accent_mint(),
                                 rect.width() - 14.0,
                             );
                         }
@@ -391,7 +391,7 @@ pub fn render_monitor_topology_card(ui: &mut Ui, state: &mut SharedAppState) {
                         Align2::CENTER_CENTER,
                         num_title,
                         theme::font_semibold(if rect.width() >= 180.0 { 12.5 } else { 11.2 }),
-                        theme::TEXT_PRIMARY,
+                        theme::text_primary(),
                     );
                     painter.text(
                         Pos2::new(rect.center().x, cy + 6.0),
@@ -401,7 +401,7 @@ pub fn render_monitor_topology_card(ui: &mut Ui, state: &mut SharedAppState) {
                         if is_target {
                             border_col
                         } else {
-                            theme::TEXT_SECONDARY
+                            theme::text_secondary()
                         },
                     );
                     if rect.height() >= 86.0 {
@@ -410,7 +410,7 @@ pub fn render_monitor_topology_card(ui: &mut Ui, state: &mut SharedAppState) {
                             Align2::CENTER_CENTER,
                             origin_str,
                             theme::font_mono(9.8),
-                            theme::TEXT_MUTED,
+                            theme::text_muted(),
                         );
                     }
 
@@ -452,20 +452,20 @@ pub fn render_monitor_topology_card(ui: &mut Ui, state: &mut SharedAppState) {
                         .color(if multi {
                             BadgeTone::Teal.accent()
                         } else {
-                            theme::TEXT_MUTED
+                            theme::text_muted()
                         }),
                 )
                 .fill(if multi {
                     BadgeTone::Teal.fill()
                 } else {
-                    theme::BG_SURFACE_2
+                    theme::bg_surface_2()
                 })
                 .stroke(Stroke::new(
                     1.0,
                     if multi {
                         BadgeTone::Teal.border()
                     } else {
-                        theme::BORDER_SUBTLE
+                        theme::border_subtle()
                     },
                 ))
                 .corner_radius(CornerRadius::same(8)),
@@ -487,20 +487,20 @@ pub fn render_monitor_topology_card(ui: &mut Ui, state: &mut SharedAppState) {
                         .color(if has_live_hwnd {
                             BadgeTone::Pink.accent()
                         } else {
-                            theme::TEXT_MUTED
+                            theme::text_muted()
                         }),
                 )
                 .fill(if has_live_hwnd {
                     BadgeTone::Pink.fill()
                 } else {
-                    theme::BG_SURFACE_2
+                    theme::bg_surface_2()
                 })
                 .stroke(Stroke::new(
                     1.0,
                     if has_live_hwnd {
                         BadgeTone::Pink.border()
                     } else {
-                        theme::BORDER_SUBTLE
+                        theme::border_subtle()
                     },
                 ))
                 .corner_radius(CornerRadius::same(8)),
@@ -533,13 +533,13 @@ pub fn render_monitor_topology_card(ui: &mut Ui, state: &mut SharedAppState) {
                         RichText::new("Reset to Primary")
                             .font(theme::font_body(12.0))
                             .color(if target_explicit.is_some() {
-                                theme::TEXT_PRIMARY
+                                theme::text_primary()
                             } else {
-                                theme::TEXT_MUTED
+                                theme::text_muted()
                             }),
                     )
-                    .fill(theme::BG_SURFACE_2)
-                    .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                    .fill(theme::bg_surface_2())
+                    .stroke(Stroke::new(1.0, theme::border_subtle()))
                     .corner_radius(CornerRadius::same(8)),
                 )
                 .clicked()
@@ -572,8 +572,8 @@ pub fn render_monitor_topology_card(ui: &mut Ui, state: &mut SharedAppState) {
                 "Detecting connected Windows displays...".to_string()
             };
             Frame::new()
-                .fill(theme::BG_SURFACE_2)
-                .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                .fill(theme::bg_surface_2())
+                .stroke(Stroke::new(1.0, theme::border_subtle()))
                 .corner_radius(CornerRadius::same(7))
                 .inner_margin(Margin::symmetric(10, 6))
                 .show(ui, |ui| {
@@ -581,7 +581,7 @@ pub fn render_monitor_topology_card(ui: &mut Ui, state: &mut SharedAppState) {
                     ui.label(
                         RichText::new(single_desc)
                             .font(theme::font_body(11.5))
-                            .color(theme::TEXT_SECONDARY),
+                            .color(theme::text_secondary()),
                     );
                 });
         } else {
@@ -590,7 +590,7 @@ pub fn render_monitor_topology_card(ui: &mut Ui, state: &mut SharedAppState) {
                     "Launch enforcement: Hustler starts on Primary and natively handles Win32 window moves (WM_WINDOWPOSCHANGED) — the launcher automatically snaps GTA VI onto your selected display on boot and updates Auto Frame Rate Hz.",
                 )
                 .font(theme::font_body(11.2))
-                .color(theme::TEXT_MUTED),
+                .color(theme::text_muted()),
             );
         }
     });

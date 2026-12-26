@@ -358,8 +358,8 @@ impl ModInstallModal {
             .fade_in(false)
             .frame(
                 Frame::new()
-                    .fill(theme::BG_SURFACE_1)
-                    .stroke(Stroke::new(1.0, theme::BORDER_STRONG))
+                    .fill(theme::bg_surface_1())
+                    .stroke(Stroke::new(1.0, theme::border_strong()))
                     .corner_radius(CornerRadius::same(theme::RADIUS_LG))
                     .inner_margin(Margin::same(16))
                     .shadow(egui::Shadow {
@@ -379,7 +379,7 @@ impl ModInstallModal {
                         "Review staged targets, PE64 .asi classification, and SHA-256 collisions before any file is written to bin\\.",
                     )
                     .font(theme::font_body(12.5))
-                    .color(theme::TEXT_SECONDARY),
+                    .color(theme::text_secondary()),
                 );
                 ui.add_space(8.0);
 
@@ -415,9 +415,9 @@ impl ModInstallModal {
                         RichText::new(status_note)
                             .font(theme::font_body(12.0))
                             .color(if blocked && !self.loading {
-                                theme::ACCENT_GOLD
+                                theme::accent_gold()
                             } else {
-                                theme::TEXT_MUTED
+                                theme::text_muted()
                             }),
                     );
 
@@ -450,7 +450,7 @@ impl ModInstallModal {
                                 egui::Button::new(
                                     RichText::new("Cancel")
                                         .font(theme::font_semibold(12.5))
-                                        .color(theme::TEXT_SECONDARY),
+                                        .color(theme::text_secondary()),
                                 )
                                 .fill(Color32::TRANSPARENT),
                             )
@@ -534,7 +534,7 @@ impl ModInstallModal {
                 ui.label(
                     RichText::new(self.source_paths.join("\n"))
                         .font(theme::font_mono(11.5))
-                        .color(theme::TEXT_MUTED),
+                        .color(theme::text_muted()),
                 );
             }
             return;
@@ -581,7 +581,7 @@ impl ModInstallModal {
                     ui.label(
                         RichText::new(format!("SHA-256: {short}..."))
                             .font(theme::font_mono(11.0))
-                            .color(theme::TEXT_MUTED),
+                            .color(theme::text_muted()),
                     );
                 }
                 if !plan.dependencies.is_empty() {
@@ -589,7 +589,7 @@ impl ModInstallModal {
                     ui.label(
                         RichText::new("Depends:")
                             .font(theme::font_body(11.5))
-                            .color(theme::TEXT_MUTED),
+                            .color(theme::text_muted()),
                     );
                     for dep in &plan.dependencies {
                         widgets::pill_badge(ui, dep, BadgeTone::Violet);
@@ -620,7 +620,7 @@ impl ModInstallModal {
         if !plan.pe_classifications.is_empty() {
             ui.add_space(8.0);
             Frame::new()
-                .fill(theme::BG_SURFACE_2)
+                .fill(theme::bg_surface_2())
                 .stroke(Stroke::new(1.0, BadgeTone::Violet.border()))
                 .corner_radius(CornerRadius::same(9))
                 .inner_margin(Margin::same(12))
@@ -629,7 +629,7 @@ impl ModInstallModal {
                         ui.label(
                             RichText::new("PE64 Binary Classification (.asi)")
                                 .font(theme::font_semibold(13.0))
-                                .color(theme::TEXT_PRIMARY),
+                                .color(theme::text_primary()),
                         );
                         widgets::pill_badge(ui, "pelite Verified", BadgeTone::Violet);
                     });
@@ -639,7 +639,7 @@ impl ModInstallModal {
                             ui.label(
                                 RichText::new(&p.file)
                                     .font(theme::font_mono(12.0))
-                                    .color(theme::TEXT_PRIMARY),
+                                    .color(theme::text_primary()),
                             );
                             for sym in &p.symbols {
                                 widgets::pill_badge(ui, sym, BadgeTone::Teal);
@@ -678,7 +678,7 @@ impl ModInstallModal {
                             ui.label(
                                 RichText::new(&p.reason)
                                     .font(theme::font_body(11.5))
-                                    .color(theme::TEXT_SECONDARY),
+                                    .color(theme::text_secondary()),
                             );
                         }
                     }
@@ -697,7 +697,7 @@ impl ModInstallModal {
                     ui.label(
                         RichText::new("Required VISE Loader Currently Disabled")
                             .font(theme::font_semibold(13.0))
-                            .color(theme::ACCENT_GOLD),
+                            .color(theme::accent_gold()),
                     );
                     ui.add_space(4.0);
                     for l in &plan.inactive_loaders {
@@ -710,7 +710,7 @@ impl ModInstallModal {
                                     l.loader_id
                                 ))
                                 .font(theme::font_semibold(12.5))
-                                .color(theme::TEXT_PRIMARY),
+                                .color(theme::text_primary()),
                             )
                             .changed()
                         {
@@ -724,7 +724,7 @@ impl ModInstallModal {
                             ui.label(
                                 RichText::new(&l.reason)
                                     .font(theme::font_body(11.5))
-                                    .color(theme::TEXT_SECONDARY),
+                                    .color(theme::text_secondary()),
                             );
                         }
                     }
@@ -738,7 +738,7 @@ impl ModInstallModal {
                 ui.label(
                     RichText::new(format!("File Collisions Detected ({})", plan.collisions.len()))
                         .font(theme::font_semibold(13.5))
-                        .color(theme::TEXT_PRIMARY),
+                        .color(theme::text_primary()),
                 );
                 ui.add_space(8.0);
                 if widgets::accent_button(ui, "All: Update & Snapshot", BadgeTone::Teal).clicked() {
@@ -790,7 +790,7 @@ impl ModInstallModal {
                                         ui.label(
                                             RichText::new(&c.rel_path)
                                                 .font(theme::font_mono(12.0))
-                                                .color(theme::TEXT_PRIMARY),
+                                                .color(theme::text_primary()),
                                         );
                                         widgets::pill_badge(ui, &c.owner, BadgeTone::Neutral);
                                         if c.user_modified {
@@ -811,7 +811,7 @@ impl ModInstallModal {
                                             "Existing file will be snapshotted into .launcher\\snapshots\\ before commit."
                                         })
                                         .font(theme::font_body(11.5))
-                                        .color(theme::TEXT_SECONDARY),
+                                        .color(theme::text_secondary()),
                                     );
                                 },
                             );
@@ -856,15 +856,15 @@ impl ModInstallModal {
             ui.label(
                 RichText::new("Exact Destination Paths")
                     .font(theme::font_semibold(13.5))
-                    .color(theme::TEXT_PRIMARY),
+                    .color(theme::text_primary()),
             );
             widgets::pill_badge(ui, "Zero writes until Commit", BadgeTone::Teal);
         });
         ui.add_space(4.0);
 
         Frame::new()
-            .fill(theme::BG_INPUT)
-            .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+            .fill(theme::bg_input())
+            .stroke(Stroke::new(1.0, theme::border_subtle()))
             .corner_radius(CornerRadius::same(8))
             .inner_margin(Margin::same(8))
             .show(ui, |ui| {
@@ -894,14 +894,14 @@ impl ModInstallModal {
                         ui.label(
                             RichText::new(&f.rel_path)
                                 .font(theme::font_mono(11.5))
-                                .color(theme::TEXT_PRIMARY),
+                                .color(theme::text_primary()),
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             widgets::pill_badge(ui, act_lbl, act_tone);
                             ui.label(
                                 RichText::new(format_bytes(f.size_bytes))
                                     .font(theme::font_mono(11.0))
-                                    .color(theme::TEXT_MUTED),
+                                    .color(theme::text_muted()),
                             );
                             widgets::pill_badge(ui, &f.role, BadgeTone::Neutral);
                         });
@@ -914,8 +914,8 @@ impl ModInstallModal {
 
 fn kv_tile(ui: &mut Ui, key: &str, value: &str) {
     Frame::new()
-        .fill(theme::BG_SURFACE_2)
-        .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+        .fill(theme::bg_surface_2())
+        .stroke(Stroke::new(1.0, theme::border_subtle()))
         .corner_radius(CornerRadius::same(8))
         .inner_margin(Margin::symmetric(10, 8))
         .show(ui, |ui| {
@@ -923,12 +923,12 @@ fn kv_tile(ui: &mut Ui, key: &str, value: &str) {
             ui.label(
                 RichText::new(key)
                     .font(theme::font_semibold(10.0))
-                    .color(theme::TEXT_MUTED),
+                    .color(theme::text_muted()),
             );
             ui.label(
                 RichText::new(value)
                     .font(theme::font_mono(12.0))
-                    .color(theme::TEXT_PRIMARY),
+                    .color(theme::text_primary()),
             );
         });
 }

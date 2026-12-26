@@ -31,13 +31,6 @@ const DWMWA_CAPTION_COLOR: DWMWINDOWATTRIBUTE = DWMWINDOWATTRIBUTE(35);
 #[cfg(windows)]
 const DWMWA_TEXT_COLOR: DWMWINDOWATTRIBUTE = DWMWINDOWATTRIBUTE(36);
 
-/// GTA VI Vice-Noir rail `#130D21` in Win32 `COLORREF` (`0x00BBGGRR`).
-#[cfg(windows)]
-const CAPTION_COLOR_VICE_NOIR: u32 = 0x0021_0D13;
-/// High-contrast pale lavender-white `#F8F2FF` in Win32 `COLORREF` (`0x00BBGGRR`).
-#[cfg(windows)]
-const CAPTION_TEXT_COLOR: u32 = 0x00FF_F2F8;
-
 pub struct CoverArtLoaded {
     pub splash: Option<egui::ColorImage>,
     pub logo: Option<egui::ColorImage>,
@@ -61,16 +54,26 @@ pub fn extract_hwnd_from_frame(_frame: &eframe::Frame) -> Option<isize> {
     None
 }
 
-/// Apply native Windows 11 dark mode and Vice-Noir `#130D21` titlebar caption tinting
-/// (no-op on Linux where compositor/desktop theme manages native window decorations).
+/// Convert an `egui::Color32` into a Win32 `COLORREF` (`0x00BBGGRR`).
+pub fn color32_to_colorref(c: egui::Color32) -> u32 {
+    ((c.b() as u32) << 16) | ((c.g() as u32) << 8) | (c.r() as u32)
+}
+
+/// Apply native Windows 11 DWM titlebar tinting (`DWMWA_USE_IMMERSIVE_DARK_MODE`,
+/// `DWMWA_CAPTION_COLOR`, `DWMWA_TEXT_COLOR`) matching the active theme palette.
 #[cfg(windows)]
-pub fn apply_dark_vice_titlebar_hwnd(hwnd_raw: isize) {
+pub fn apply_theme_titlebar_hwnd(
+    hwnd_raw: isize,
+    bg: egui::Color32,
+    text: egui::Color32,
+    dark_mode: bool,
+) {
     if hwnd_raw == 0 {
         return;
     }
     let hwnd = HWND(hwnd_raw as *mut c_void);
     unsafe {
-        let dark = BOOL(1);
+        let dark = BOOL(if dark_mode { 1 } else { 0 });
         let _ = DwmSetWindowAttribute(
             hwnd,
             DWMWA_USE_IMMERSIVE_DARK_MODE,
@@ -78,7 +81,7 @@ pub fn apply_dark_vice_titlebar_hwnd(hwnd_raw: isize) {
             std::mem::size_of::<BOOL>() as u32,
         );
 
-        let caption = CAPTION_COLOR_VICE_NOIR;
+        let caption = color32_to_colorref(bg);
         let _ = DwmSetWindowAttribute(
             hwnd,
             DWMWA_CAPTION_COLOR,
@@ -86,18 +89,35 @@ pub fn apply_dark_vice_titlebar_hwnd(hwnd_raw: isize) {
             std::mem::size_of::<u32>() as u32,
         );
 
-        let text = CAPTION_TEXT_COLOR;
+        let text_ref = color32_to_colorref(text);
         let _ = DwmSetWindowAttribute(
             hwnd,
             DWMWA_TEXT_COLOR,
-            (&text as *const u32).cast(),
+            (&text_ref as *const u32).cast(),
             std::mem::size_of::<u32>() as u32,
         );
     }
 }
 
 #[cfg(not(windows))]
-pub fn apply_dark_vice_titlebar_hwnd(_hwnd_raw: isize) {}
+pub fn apply_theme_titlebar_hwnd(
+    _hwnd_raw: isize,
+    _bg: egui::Color32,
+    _text: egui::Color32,
+    _dark_mode: bool,
+) {
+}
+
+/// Apply native Windows 11 dark mode and active theme titlebar caption tinting
+/// (no-op on Linux where compositor/desktop theme manages native window decorations).
+pub fn apply_dark_vice_titlebar_hwnd(hwnd_raw: isize) {
+    apply_theme_titlebar_hwnd(
+        hwnd_raw,
+        crate::native_ui::theme::titlebar_bg(),
+        crate::native_ui::theme::titlebar_text(),
+        crate::native_ui::theme::is_dark_mode(),
+    );
+}
 
 /// Clamp default logical window size (`1360x860`) to the primary monitor's DPI-adjusted work area.
 #[cfg(windows)]

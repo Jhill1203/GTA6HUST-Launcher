@@ -221,7 +221,7 @@ impl PortWatchView {
                     ui.label(
                         RichText::new("PortWatch VI")
                             .font(theme::font_display(21.0))
-                            .color(theme::TEXT_PRIMARY),
+                            .color(theme::text_primary()),
                     );
                     widgets::pill_badge(ui, "portwatch-vi.xyz", BadgeTone::Teal);
 
@@ -245,7 +245,7 @@ impl PortWatchView {
                         "Read-only community PC port leaderboard, 1440p->4K RT-ON Lab scores & daily change tracker.",
                     )
                     .font(theme::font_body(12.0))
-                    .color(theme::TEXT_MUTED),
+                    .color(theme::text_muted()),
                 );
             });
 
@@ -287,9 +287,9 @@ impl PortWatchView {
                         RichText::new(schedule_badge)
                             .font(theme::font_semibold(11.5))
                             .color(if enabled {
-                                theme::ACCENT_TEAL
+                                theme::accent_teal()
                             } else {
-                                theme::TEXT_MUTED
+                                theme::text_muted()
                             }),
                     )
                     .width(152.0)
@@ -315,9 +315,9 @@ impl PortWatchView {
                         RichText::new("Live")
                             .font(theme::font_semibold(11.5))
                             .color(if next_enabled {
-                                theme::TEXT_PRIMARY
+                                theme::text_primary()
                             } else {
-                                theme::TEXT_MUTED
+                                theme::text_muted()
                             }),
                     );
                 });
@@ -377,8 +377,8 @@ impl PortWatchView {
             let pin_text = pin.text.clone();
             let pin_updated = pin.updated.clone();
             Frame::new()
-                .fill(theme::BG_SURFACE_1)
-                .stroke(Stroke::new(1.0, theme::with_alpha(theme::ACCENT_GOLD, 110)))
+                .fill(theme::bg_surface_1())
+                .stroke(Stroke::new(1.0, theme::with_alpha(theme::accent_gold(), 110)))
                 .corner_radius(CornerRadius::same(9))
                 .inner_margin(Margin::symmetric(12, 6))
                 .show(ui, |ui| {
@@ -390,7 +390,7 @@ impl PortWatchView {
                             ui.label(
                                 RichText::new(&pin_name)
                                     .font(theme::font_semibold(12.0))
-                                    .color(theme::TEXT_PRIMARY),
+                                    .color(theme::text_primary()),
                             );
                         }
                         if unseen_pinned {
@@ -401,7 +401,7 @@ impl PortWatchView {
                                 ui.label(
                                     RichText::new(format_short_date_utc(ts))
                                         .font(theme::font_mono(10.0))
-                                        .color(theme::TEXT_MUTED),
+                                        .color(theme::text_muted()),
                                 );
                             });
                         }
@@ -409,7 +409,7 @@ impl PortWatchView {
                     ui.label(
                         RichText::new(pin_text)
                             .font(theme::font_body(11.5))
-                            .color(theme::TEXT_SECONDARY),
+                            .color(theme::text_secondary()),
                     );
                 });
             ui.add_space(4.0);
@@ -428,8 +428,8 @@ impl PortWatchView {
             let mut open_updates_tab = false;
 
             Frame::new()
-                .fill(theme::with_alpha(theme::ACCENT_PINK, 22))
-                .stroke(Stroke::new(1.0, theme::with_alpha(theme::ACCENT_PINK, 95)))
+                .fill(theme::with_alpha(theme::accent_pink(), 22))
+                .stroke(Stroke::new(1.0, theme::with_alpha(theme::accent_pink(), 95)))
                 .corner_radius(CornerRadius::same(9))
                 .inner_margin(Margin::symmetric(12, 7))
                 .show(ui, |ui| {
@@ -438,7 +438,7 @@ impl PortWatchView {
                         ui.label(
                             RichText::new("What Changed")
                                 .font(theme::font_semibold(12.5))
-                                .color(theme::ACCENT_PINK),
+                                .color(theme::accent_pink()),
                         );
                         if unread > 0 {
                             widgets::pill_badge(
@@ -487,7 +487,7 @@ impl PortWatchView {
                                 ui.label(
                                     RichText::new(&ch.summary)
                                         .font(theme::font_body(11.5))
-                                        .color(theme::TEXT_SECONDARY),
+                                        .color(theme::text_secondary()),
                                 );
                             });
                         }
@@ -510,8 +510,8 @@ impl PortWatchView {
         let mut go_runners = false;
 
         Frame::new()
-            .fill(theme::BG_SURFACE_1)
-            .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+            .fill(theme::bg_surface_1())
+            .stroke(Stroke::new(1.0, theme::border_subtle()))
             .corner_radius(CornerRadius::same(theme::RADIUS_MD))
             .inner_margin(Margin::symmetric(14, 10))
             .show(ui, |ui| {
@@ -525,12 +525,12 @@ impl PortWatchView {
                             ui.label(
                                 RichText::new("DOES GTA VI RUN ON PC YET?")
                                     .font(theme::font_semibold(10.5))
-                                    .color(theme::TEXT_MUTED),
+                                    .color(theme::text_muted()),
                             );
                             ui.label(
                                 RichText::new("· 1440p->4K · RT ON · No FG")
                                     .font(theme::font_mono(10.0))
-                                    .color(theme::TEXT_MUTED),
+                                    .color(theme::text_muted()),
                             );
                         });
                         ui.horizontal(|ui| {
@@ -548,7 +548,7 @@ impl PortWatchView {
                             ui.label(
                                 RichText::new(format!("{:.1}%", snap.overall_score))
                                     .font(theme::font_display(22.0))
-                                    .color(theme::TEXT_PRIMARY),
+                                    .color(theme::text_primary()),
                             );
                             if let Some(ref leader) = snap.leader_name {
                                 widgets::pill_badge(
@@ -574,28 +574,28 @@ impl PortWatchView {
                             &matched_n.to_string(),
                             "Local Match",
                             if matched_n > 0 {
-                                theme::ACCENT_MINT
+                                theme::accent_mint()
                             } else {
-                                theme::TEXT_SECONDARY
+                                theme::text_secondary()
                             },
                         );
                         render_kpi_tile(
                             ui,
                             &format_count(snap.total_reports),
                             "Reports",
-                            theme::ACCENT_TEAL,
+                            theme::accent_teal(),
                         );
                         render_kpi_tile(
                             ui,
                             &format_count(snap.total_testers),
                             "Testers",
-                            theme::ACCENT_GOLD,
+                            theme::accent_gold(),
                         );
                         render_kpi_tile(
                             ui,
                             &format!("{}/{}", snap.ranked_count, snap.testing_count),
                             "Ranked",
-                            theme::ACCENT_PINK,
+                            theme::accent_pink(),
                         );
                     });
                 });
@@ -625,13 +625,13 @@ impl PortWatchView {
                             ui.label(
                                 RichText::new(format!("Matched: {}", names.join(", ")))
                                     .font(theme::font_body(11.5))
-                                    .color(theme::ACCENT_MINT),
+                                    .color(theme::accent_mint()),
                             );
                         } else {
                             ui.label(
                                 RichText::new("Local port (unlisted on PortWatch)")
                                     .font(theme::font_body(11.5))
-                                    .color(theme::TEXT_MUTED),
+                                    .color(theme::text_muted()),
                             );
                         }
                     }
@@ -644,7 +644,7 @@ impl PortWatchView {
                             ui.label(
                                 RichText::new(format!("Next check: {}", format_short_date_utc(next_iso)))
                                     .font(theme::font_mono(10.5))
-                                    .color(theme::TEXT_MUTED),
+                                    .color(theme::text_muted()),
                             );
                         }
                     });
@@ -745,7 +745,7 @@ impl PortWatchView {
                         .selected_text(
                             RichText::new(self.sort_by.label())
                                 .font(theme::font_semibold(11.5))
-                                .color(theme::TEXT_PRIMARY),
+                                .color(theme::text_primary()),
                         )
                         .width(126.0)
                         .show_ui(ui, |ui| {
@@ -772,7 +772,7 @@ impl PortWatchView {
                 ui.label(
                     RichText::new("Runs on:")
                         .font(theme::font_semibold(11.0))
-                        .color(theme::TEXT_MUTED),
+                        .color(theme::text_muted()),
                 );
                 for hw in [
                     HardwareFilter::All,
@@ -786,17 +786,17 @@ impl PortWatchView {
                     let fill = if active {
                         BadgeTone::Teal.fill()
                     } else {
-                        theme::BG_SURFACE_1
+                        theme::bg_surface_1()
                     };
                     let stroke = if active {
                         Stroke::new(1.0, BadgeTone::Teal.border())
                     } else {
-                        Stroke::new(1.0, theme::BORDER_SUBTLE)
+                        Stroke::new(1.0, theme::border_subtle())
                     };
                     let col = if active {
-                        theme::ACCENT_TEAL
+                        theme::accent_teal()
                     } else {
-                        theme::TEXT_SECONDARY
+                        theme::text_secondary()
                     };
                     if ui
                         .add(
@@ -851,14 +851,14 @@ impl PortWatchView {
 
         for b in filtered {
             let accent = if b.installed_locally {
-                theme::ACCENT_MINT
+                theme::accent_mint()
             } else {
                 match b.rank {
-                    Some(1) => theme::ACCENT_GOLD,
-                    Some(2) => theme::ACCENT_TEAL,
-                    Some(3) => theme::ACCENT_CORAL,
-                    Some(_) => theme::ACCENT_PINK,
-                    None => theme::BORDER_STRONG,
+                    Some(1) => theme::accent_gold(),
+                    Some(2) => theme::accent_teal(),
+                    Some(3) => theme::accent_coral(),
+                    Some(_) => theme::accent_pink(),
+                    None => theme::border_strong(),
                 }
             };
 
@@ -883,7 +883,7 @@ impl PortWatchView {
                     ui.label(
                         RichText::new(&b.name)
                             .font(theme::font_display(15.5))
-                            .color(theme::TEXT_PRIMARY),
+                            .color(theme::text_primary()),
                     );
 
                     if b.dev_verified {
@@ -925,7 +925,7 @@ impl PortWatchView {
                         ui.label(
                             RichText::new(format!("{:.1}%", b.score))
                                 .font(theme::font_display(18.0))
-                                .color(theme::TEXT_PRIMARY),
+                                .color(theme::text_primary()),
                         );
                     });
                 });
@@ -937,7 +937,7 @@ impl PortWatchView {
                         ui.label(
                             RichText::new(truncate_repo(repo, 46))
                                 .font(theme::font_mono(11.0))
-                                .color(theme::TEXT_MUTED),
+                                .color(theme::text_muted()),
                         );
                     }
                     for g in &b.gpus {
@@ -971,7 +971,7 @@ impl PortWatchView {
                         ui.label(
                             RichText::new(format!("Δ {note}"))
                                 .font(theme::font_semibold(11.0))
-                                .color(theme::ACCENT_GOLD),
+                                .color(theme::accent_gold()),
                         );
                     }
                 });
@@ -987,9 +987,9 @@ impl PortWatchView {
                     for (idx, step_lbl) in step_names.iter().enumerate() {
                         let ok = b.ladder_steps[idx];
                         let col = if ok {
-                            theme::ACCENT_MINT
+                            theme::accent_mint()
                         } else {
-                            theme::TEXT_MUTED
+                            theme::text_muted()
                         };
                         let mark = if ok { "●" } else { "○" };
                         ui.label(
@@ -1006,19 +1006,19 @@ impl PortWatchView {
                             (None, Some(r)) => format!("RAM {:.0}G", r),
                             _ => "Mem —".to_string(),
                         };
-                        render_mini_track_chip(ui, &mem_txt, b.memory_track, theme::ACCENT_VIOLET);
+                        render_mini_track_chip(ui, &mem_txt, b.memory_track, theme::accent_violet());
 
                         let fid_txt = b
                             .render_pct
                             .map(|p| format!("Fidelity {:.0}%", p))
                             .unwrap_or_else(|| "Fidelity —".to_string());
-                        render_mini_track_chip(ui, &fid_txt, b.render_track, theme::ACCENT_TEAL);
+                        render_mini_track_chip(ui, &fid_txt, b.render_track, theme::accent_teal());
 
                         let fps_txt = b
                             .fps
                             .map(|f| format!("{:.1} fps", f))
                             .unwrap_or_else(|| "FPS —".to_string());
-                        render_mini_track_chip(ui, &fps_txt, b.perf_track, theme::ACCENT_PINK);
+                        render_mini_track_chip(ui, &fps_txt, b.perf_track, theme::accent_pink());
                     });
                 });
 
@@ -1026,8 +1026,8 @@ impl PortWatchView {
                 if expanded {
                     ui.add_space(8.0);
                     Frame::new()
-                        .fill(theme::BG_SURFACE_2)
-                        .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                        .fill(theme::bg_surface_2())
+                        .stroke(Stroke::new(1.0, theme::border_subtle()))
                         .corner_radius(CornerRadius::same(8))
                         .inner_margin(Margin::same(10))
                         .show(ui, |ui| {
@@ -1036,7 +1036,7 @@ impl PortWatchView {
                                 ui.label(
                                     RichText::new(sum)
                                         .font(theme::font_body(12.0))
-                                        .color(theme::TEXT_PRIMARY),
+                                        .color(theme::text_primary()),
                                 );
                                 ui.add_space(6.0);
                             }
@@ -1044,7 +1044,7 @@ impl PortWatchView {
                                 ui.label(
                                     RichText::new("SERIES X VISUAL PARITY RATINGS (LAB TESTERS)")
                                         .font(theme::font_semibold(10.5))
-                                        .color(theme::ACCENT_TEAL),
+                                        .color(theme::accent_teal()),
                                 );
                                 ui.add_space(4.0);
                                 ui.horizontal_wrapped(|ui| {
@@ -1072,7 +1072,7 @@ impl PortWatchView {
                                     ui.label(
                                         RichText::new(format!("+ {h}"))
                                             .font(theme::font_body(11.5))
-                                            .color(theme::ACCENT_MINT),
+                                            .color(theme::accent_mint()),
                                     );
                                 }
                             }
@@ -1082,7 +1082,7 @@ impl PortWatchView {
                                     ui.label(
                                         RichText::new(format!("! {bl}"))
                                             .font(theme::font_body(11.5))
-                                            .color(theme::ACCENT_GOLD),
+                                            .color(theme::accent_gold()),
                                     );
                                 }
                             }
@@ -1094,7 +1094,7 @@ impl PortWatchView {
                                         b.matched_runner_names.join(", ")
                                     ))
                                     .font(theme::font_semibold(11.5))
-                                    .color(theme::ACCENT_MINT),
+                                    .color(theme::accent_mint()),
                                 );
                             }
                         });
@@ -1180,14 +1180,14 @@ impl PortWatchView {
                 ui.label(
                     RichText::new("No local snapshot diffs recorded yet. When PortWatch updates daily (or on Check Now), score deltas, rank climbs, and new builds appear here.")
                         .font(theme::font_body(12.0))
-                        .color(theme::TEXT_MUTED),
+                        .color(theme::text_muted()),
                 );
             } else {
                 for ch in &changes {
                     let tone = diff_kind_tone(&ch.kind);
                     Frame::new()
-                        .fill(theme::BG_SURFACE_2)
-                        .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                        .fill(theme::bg_surface_2())
+                        .stroke(Stroke::new(1.0, theme::border_subtle()))
                         .corner_radius(CornerRadius::same(7))
                         .inner_margin(Margin::symmetric(10, 7))
                         .show(ui, |ui| {
@@ -1197,18 +1197,18 @@ impl PortWatchView {
                                 ui.label(
                                     RichText::new(&ch.target_name)
                                         .font(theme::font_semibold(12.5))
-                                        .color(theme::TEXT_PRIMARY),
+                                        .color(theme::text_primary()),
                                 );
                                 ui.label(
                                     RichText::new(&ch.summary)
                                         .font(theme::font_body(12.0))
-                                        .color(theme::TEXT_SECONDARY),
+                                        .color(theme::text_secondary()),
                                 );
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     ui.label(
                                         RichText::new(format_short_date_utc(&ch.detected_at_utc))
                                             .font(theme::font_mono(10.5))
-                                            .color(theme::TEXT_MUTED),
+                                            .color(theme::text_muted()),
                                     );
                                 });
                             });
@@ -1234,7 +1234,7 @@ impl PortWatchView {
                 ui.label(
                     RichText::new("No upstream changelog entries cached.")
                         .font(theme::font_body(12.0))
-                        .color(theme::TEXT_MUTED),
+                        .color(theme::text_muted()),
                 );
             } else {
                 for up in &snap.upstream_changes {
@@ -1250,7 +1250,7 @@ impl PortWatchView {
                         ui.label(
                             RichText::new(&up.text)
                                 .font(theme::font_body(12.0))
-                                .color(theme::TEXT_SECONDARY),
+                                .color(theme::text_secondary()),
                         );
                     });
                     ui.add_space(4.0);
@@ -1301,7 +1301,7 @@ impl PortWatchView {
                         ui.label(
                             RichText::new(&item.date)
                                 .font(theme::font_mono(11.0))
-                                .color(theme::TEXT_MUTED),
+                                .color(theme::text_muted()),
                         );
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if let Some(ref url) = item.article_url {
@@ -1321,14 +1321,14 @@ impl PortWatchView {
                     ui.label(
                         RichText::new(&item.title)
                             .font(theme::font_display(14.5))
-                            .color(theme::TEXT_PRIMARY),
+                            .color(theme::text_primary()),
                     );
                     if !item.dek.is_empty() {
                         ui.add_space(2.0);
                         ui.label(
                             RichText::new(&item.dek)
                                 .font(theme::font_body(12.0))
-                                .color(theme::TEXT_SECONDARY),
+                                .color(theme::text_secondary()),
                         );
                     }
                 });
@@ -1354,7 +1354,7 @@ impl PortWatchView {
                                 egui::Button::new(
                                     RichText::new(&h.title)
                                         .font(theme::font_body(12.0))
-                                        .color(theme::ACCENT_TEAL),
+                                        .color(theme::accent_teal()),
                                 )
                                 .fill(Color32::TRANSPARENT)
                                 .stroke(Stroke::NONE),
@@ -1393,7 +1393,7 @@ impl PortWatchView {
                     ui.label(
                         RichText::new(&article.title)
                             .font(theme::font_display(18.0))
-                            .color(theme::TEXT_PRIMARY),
+                            .color(theme::text_primary()),
                     );
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {
@@ -1401,7 +1401,7 @@ impl PortWatchView {
                         ui.label(
                             RichText::new(&article.date)
                                 .font(theme::font_mono(11.0))
-                                .color(theme::TEXT_MUTED),
+                                .color(theme::text_muted()),
                         );
                     });
                     if !article.dek.is_empty() {
@@ -1409,7 +1409,7 @@ impl PortWatchView {
                         ui.label(
                             RichText::new(&article.dek)
                                 .font(theme::font_semibold(13.0))
-                                .color(theme::ACCENT_GOLD),
+                                .color(theme::accent_gold()),
                         );
                     }
                     ui.add_space(10.0);
@@ -1417,7 +1417,7 @@ impl PortWatchView {
                         ui.label(
                             RichText::new(p)
                                 .font(theme::font_body(12.5))
-                                .color(theme::TEXT_SECONDARY),
+                                .color(theme::text_secondary()),
                         );
                         ui.add_space(7.0);
                     }
@@ -1427,7 +1427,7 @@ impl PortWatchView {
                         ui.label(
                             RichText::new("SOURCES")
                                 .font(theme::font_semibold(11.0))
-                                .color(theme::TEXT_MUTED),
+                                .color(theme::text_muted()),
                         );
                         for src in &article.sources {
                             if widgets::ghost_button(
@@ -1697,7 +1697,7 @@ impl LauncherView for PortWatchView {
                             "Data attribution: PortWatch VI (portwatch-vi.xyz) · Read-only tracker, zero third-party binary downloads.",
                         )
                         .font(theme::font_body(11.0))
-                        .color(theme::TEXT_MUTED),
+                        .color(theme::text_muted()),
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if widgets::ghost_button(ui, "GitHub ↗").clicked() {
@@ -1792,17 +1792,17 @@ fn filter_pill(
     let fill = if active {
         tone.fill()
     } else {
-        theme::BG_SURFACE_1
+        theme::bg_surface_1()
     };
     let stroke = if active {
         Stroke::new(1.0, tone.border())
     } else {
-        Stroke::new(1.0, theme::BORDER_SUBTLE)
+        Stroke::new(1.0, theme::border_subtle())
     };
     let text_col = if active {
         tone.accent()
     } else {
-        theme::TEXT_SECONDARY
+        theme::text_secondary()
     };
     if ui
         .add(
@@ -1825,11 +1825,11 @@ fn render_kpi_tile(ui: &mut Ui, value: &str, label: &str, accent: Color32) {
     let size = Vec2::new(76.0, 38.0);
     let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
     let painter = ui.painter();
-    painter.rect_filled(rect, CornerRadius::same(8), theme::BG_SURFACE_2);
+    painter.rect_filled(rect, CornerRadius::same(8), theme::bg_surface_2());
     painter.rect_stroke(
         rect,
         CornerRadius::same(8),
-        Stroke::new(1.0, theme::BORDER_SUBTLE),
+        Stroke::new(1.0, theme::border_subtle()),
         StrokeKind::Inside,
     );
     painter.text(
@@ -1844,14 +1844,14 @@ fn render_kpi_tile(ui: &mut Ui, value: &str, label: &str, accent: Color32) {
         Align2::CENTER_CENTER,
         label,
         theme::font_body(9.5),
-        theme::TEXT_MUTED,
+        theme::text_muted(),
     );
 }
 
 fn render_mini_track_chip(ui: &mut Ui, text: &str, fraction: f64, color: Color32) {
     Frame::new()
-        .fill(theme::BG_SURFACE_2)
-        .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+        .fill(theme::bg_surface_2())
+        .stroke(Stroke::new(1.0, theme::border_subtle()))
         .corner_radius(CornerRadius::same(6))
         .inner_margin(Margin::symmetric(7, 3))
         .show(ui, |ui| {
@@ -1859,7 +1859,7 @@ fn render_mini_track_chip(ui: &mut Ui, text: &str, fraction: f64, color: Color32
                 ui.spacing_mut().item_spacing.x = 5.0;
                 let (r, _) = ui.allocate_exact_size(Vec2::new(26.0, 6.0), egui::Sense::hover());
                 let p = ui.painter();
-                p.rect_filled(r, CornerRadius::same(3), theme::BG_INPUT);
+                p.rect_filled(r, CornerRadius::same(3), theme::bg_input());
                 let fill_w = (r.width() * (fraction as f32).clamp(0.0, 1.0)).max(0.0);
                 if fill_w > 0.5 {
                     let fr = Rect::from_min_size(r.min, Vec2::new(fill_w, r.height()));
@@ -1868,7 +1868,7 @@ fn render_mini_track_chip(ui: &mut Ui, text: &str, fraction: f64, color: Color32
                 ui.label(
                     RichText::new(text)
                         .font(theme::font_mono(10.5))
-                        .color(theme::TEXT_SECONDARY),
+                        .color(theme::text_secondary()),
                 );
             });
         });
@@ -1880,11 +1880,11 @@ fn paint_overall_progress_bar(ui: &mut Ui, score: f64) {
     let painter = ui.painter();
 
     let bar_rect = Rect::from_min_size(rect.min, Vec2::new(width, 13.0));
-    painter.rect_filled(bar_rect, CornerRadius::same(6), theme::BG_INPUT);
+    painter.rect_filled(bar_rect, CornerRadius::same(6), theme::bg_input());
     painter.rect_stroke(
         bar_rect,
         CornerRadius::same(6),
-        Stroke::new(1.0, theme::BORDER_STRONG),
+        Stroke::new(1.0, theme::border_strong()),
         StrokeKind::Inside,
     );
 
@@ -1893,11 +1893,11 @@ fn paint_overall_progress_bar(ui: &mut Ui, score: f64) {
     if fill_w > 2.0 {
         let fill_rect = Rect::from_min_size(bar_rect.min, Vec2::new(fill_w, bar_rect.height()));
         let fill_col = if score >= 75.0 {
-            theme::ACCENT_MINT
+            theme::accent_mint()
         } else if score >= 30.0 {
-            theme::ACCENT_PINK
+            theme::accent_pink()
         } else {
-            theme::ACCENT_GOLD
+            theme::accent_gold()
         };
         painter.rect_filled(fill_rect, CornerRadius::same(6), fill_col);
     }
@@ -1917,7 +1917,7 @@ fn paint_overall_progress_bar(ui: &mut Ui, score: f64) {
         if pos > 0.0 && pos < 1.0 && pos <= 0.31 {
             painter.line_segment(
                 [Pos2::new(x, bar_rect.top()), Pos2::new(x, bar_rect.bottom())],
-                Stroke::new(1.0, theme::with_alpha(theme::BG_CANVAS, 180)),
+                Stroke::new(1.0, theme::with_alpha(theme::bg_canvas(), 180)),
             );
         }
         let align = if pos >= 0.99 {
@@ -1934,9 +1934,9 @@ fn paint_overall_progress_bar(ui: &mut Ui, score: f64) {
             lbl,
             theme::font_body(10.0),
             if reached {
-                theme::TEXT_SECONDARY
+                theme::text_secondary()
             } else {
-                theme::TEXT_MUTED
+                theme::text_muted()
             },
         );
     }
@@ -1947,7 +1947,7 @@ fn paint_build_progress_bar(ui: &mut Ui, score: f64, accent: Color32) {
     let (bar_rect, _) = ui.allocate_exact_size(Vec2::new(width, 8.0), egui::Sense::hover());
     let painter = ui.painter();
 
-    painter.rect_filled(bar_rect, CornerRadius::same(4), theme::BG_INPUT);
+    painter.rect_filled(bar_rect, CornerRadius::same(4), theme::bg_input());
     let frac = (score as f32 / 100.0).clamp(0.0, 1.0);
     let fill_w = (bar_rect.width() * frac).max(0.0);
     if fill_w > 1.0 {
@@ -1961,7 +1961,7 @@ fn paint_build_progress_bar(ui: &mut Ui, score: f64, accent: Color32) {
             Pos2::new(x30, bar_rect.top()),
             Pos2::new(x30, bar_rect.bottom()),
         ],
-        Stroke::new(1.2, theme::with_alpha(theme::BG_CANVAS, 200)),
+        Stroke::new(1.2, theme::with_alpha(theme::bg_canvas(), 200)),
     );
 }
 

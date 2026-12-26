@@ -58,8 +58,8 @@ fn show_safe_launch_modal(ctx: &egui::Context, state: &mut SharedAppState) {
     let mut close = false;
     let mut confirm = false;
     let modal_frame = Frame::window(&ctx.style_of(egui::Theme::Dark))
-        .fill(theme::BG_SURFACE_1)
-        .stroke(Stroke::new(1.2, theme::BORDER_PINK_GLOW))
+        .fill(theme::bg_surface_1())
+        .stroke(Stroke::new(1.2, theme::border_pink_glow()))
         .corner_radius(CornerRadius::same(theme::RADIUS_LG));
 
     Window::new(if is_full_vanilla {
@@ -142,14 +142,14 @@ fn show_safe_launch_modal(ctx: &egui::Context, state: &mut SharedAppState) {
                         ui.label(
                             RichText::new("Enable temporary Hustler Built-In KBM (zero-mutation)")
                                 .font(theme::font_semibold(12.5))
-                                .color(theme::TEXT_PRIMARY),
+                                .color(theme::text_primary()),
                         );
                         ui.label(
                             RichText::new(
                                 "TrueKeys will not load while bindings.ini has Enabled = 0. When ON, launcher uses isolated .launcher\\safe-bindings.ini via LARP_MNK_BINDINGS — zero writes to bindings.ini.",
                             )
                             .font(theme::font_body(11.5))
-                            .color(theme::TEXT_MUTED),
+                            .color(theme::text_muted()),
                         );
                     });
                 });
@@ -259,8 +259,8 @@ fn show_setup_wizard_modal(ctx: &egui::Context, state: &mut SharedAppState) {
     let mut start_setup = false;
     let running = state.setup_wizard.running;
     let modal_frame = Frame::window(&ctx.style_of(egui::Theme::Dark))
-        .fill(theme::BG_SURFACE_1)
-        .stroke(Stroke::new(1.2, theme::BORDER_PINK_GLOW))
+        .fill(theme::bg_surface_1())
+        .stroke(Stroke::new(1.2, theme::border_pink_glow()))
         .corner_radius(CornerRadius::same(theme::RADIUS_LG));
 
     Window::new("Port Setup, Runtime Fetch & Shader Repair")
@@ -278,7 +278,7 @@ fn show_setup_wizard_modal(ctx: &egui::Context, state: &mut SharedAppState) {
                     "Full PLAY.cmd setup parity with live progress — PLAY.cmd stays unmodified on disk and your game folder stays strictly read-only.",
                 )
                 .font(theme::font_body(12.2))
-                .color(theme::TEXT_SECONDARY),
+                .color(theme::text_secondary()),
             );
             ui.add_space(6.0);
 
@@ -287,12 +287,12 @@ fn show_setup_wizard_modal(ctx: &egui::Context, state: &mut SharedAppState) {
                     ui.label(
                         RichText::new("Game Dir:")
                             .font(theme::font_semibold(11.5))
-                            .color(theme::TEXT_MUTED),
+                            .color(theme::text_muted()),
                     );
                     ui.label(
                         RichText::new(&game_dir)
                             .font(theme::font_mono(11.5))
-                            .color(theme::TEXT_PRIMARY),
+                            .color(theme::text_primary()),
                     );
                 });
                 ui.add_space(6.0);
@@ -306,7 +306,7 @@ fn show_setup_wizard_modal(ctx: &egui::Context, state: &mut SharedAppState) {
                     ui.label(
                         RichText::new("Fetch Microsoft Direct3D 12 Agility SDK 1.621.0 (34 MB, SHA-256 verified)")
                             .font(theme::font_semibold(12.0))
-                            .color(theme::TEXT_PRIMARY),
+                            .color(theme::text_primary()),
                     );
                     widgets::pill_badge(
                         ui,
@@ -321,7 +321,7 @@ fn show_setup_wizard_modal(ctx: &egui::Context, state: &mut SharedAppState) {
                     ui.label(
                         RichText::new("Fetch NVIDIA DLSS / Ray Reconstruction / Streamline (263 MB, RTX cards)")
                             .font(theme::font_semibold(12.0))
-                            .color(theme::TEXT_PRIMARY),
+                            .color(theme::text_primary()),
                     );
                     widgets::pill_badge(
                         ui,
@@ -336,7 +336,7 @@ fn show_setup_wizard_modal(ctx: &egui::Context, state: &mut SharedAppState) {
                     ui.label(
                         RichText::new("Build PC Program (bin\\larp.exe via hustler.exe pc-program)")
                             .font(theme::font_semibold(12.0))
-                            .color(theme::TEXT_PRIMARY),
+                            .color(theme::text_primary()),
                     );
                     widgets::pill_badge(
                         ui,
@@ -351,7 +351,7 @@ fn show_setup_wizard_modal(ctx: &egui::Context, state: &mut SharedAppState) {
                     ui.label(
                         RichText::new("Compile Shader Pack (bin\\render.pack via resumable shadermaker)")
                             .font(theme::font_semibold(12.0))
-                            .color(theme::TEXT_PRIMARY),
+                            .color(theme::text_primary()),
                     );
                     widgets::pill_badge(
                         ui,
@@ -365,7 +365,7 @@ fn show_setup_wizard_modal(ctx: &egui::Context, state: &mut SharedAppState) {
                     ui.label(
                         RichText::new("SHADER_THREADS:")
                             .font(theme::font_mono(11.5))
-                            .color(theme::TEXT_SECONDARY),
+                            .color(theme::text_secondary()),
                     );
                     ui.add_enabled(
                         !running,
@@ -398,7 +398,7 @@ fn show_setup_wizard_modal(ctx: &egui::Context, state: &mut SharedAppState) {
             ui.label(
                 RichText::new(&state.setup_wizard.step_label)
                     .font(theme::font_semibold(12.0))
-                    .color(theme::ACCENT_TEAL),
+                    .color(theme::accent_teal()),
             );
             ui.add(
                 egui::ProgressBar::new(state.setup_wizard.progress_pct.clamp(0.0, 1.0))
@@ -411,8 +411,8 @@ fn show_setup_wizard_modal(ctx: &egui::Context, state: &mut SharedAppState) {
 
             ui.add_space(6.0);
             Frame::new()
-                .fill(theme::BG_INPUT)
-                .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                .fill(theme::bg_input())
+                .stroke(Stroke::new(1.0, theme::border_subtle()))
                 .corner_radius(CornerRadius::same(8))
                 .inner_margin(Margin::same(8))
                 .show(ui, |ui| {
@@ -428,7 +428,7 @@ fn show_setup_wizard_modal(ctx: &egui::Context, state: &mut SharedAppState) {
                                 ui.label(
                                     RichText::new("Setup output will stream here once started.")
                                         .font(theme::font_mono(11.0))
-                                        .color(theme::TEXT_MUTED),
+                                        .color(theme::text_muted()),
                                 );
                                 return;
                             }
@@ -438,7 +438,7 @@ fn show_setup_wizard_modal(ctx: &egui::Context, state: &mut SharedAppState) {
                                         egui::Label::new(ansi::ansi_line_to_layout_job(
                                             line,
                                             11.0,
-                                            theme::TEXT_SECONDARY,
+                                            theme::text_secondary(),
                                         ))
                                         .extend(),
                                     );
@@ -470,7 +470,7 @@ fn show_setup_wizard_modal(ctx: &egui::Context, state: &mut SharedAppState) {
                         egui::Button::new(
                             RichText::new("PLAY.cmd Terminal")
                                 .font(theme::font_body(12.0))
-                                .color(theme::TEXT_SECONDARY),
+                                .color(theme::text_secondary()),
                         )
                         .fill(Color32::TRANSPARENT)
                         .stroke(Stroke::NONE),

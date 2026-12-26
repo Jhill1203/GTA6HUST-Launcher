@@ -942,12 +942,12 @@ impl LauncherApp {
                     painter.rect_filled(
                         box_rect,
                         CornerRadius::same(16),
-                        theme::with_alpha(theme::BG_SURFACE_1, 235),
+                        theme::with_alpha(theme::bg_surface_1(), 235),
                     );
                     painter.rect_stroke(
                         box_rect,
                         CornerRadius::same(16),
-                        Stroke::new(2.0, theme::ACCENT_PINK),
+                        Stroke::new(2.0, theme::accent_pink()),
                         StrokeKind::Inside,
                     );
                     painter.text(
@@ -955,14 +955,14 @@ impl LauncherApp {
                         Align2::CENTER_CENTER,
                         "Drop Mod Archives or Files to Stage & Preview",
                         theme::font_display(22.0),
-                        theme::TEXT_PRIMARY,
+                        theme::text_primary(),
                     );
                     painter.text(
                         box_rect.center() + Vec2::new(0.0, 18.0),
                         Align2::CENTER_CENTER,
                         "Supports .vmod, .zip, .7z, .dll, .asi, .luau, .dgtex, and folders — zero writes before review",
                         theme::font_body(13.5),
-                        theme::ACCENT_TEAL,
+                        theme::accent_teal(),
                     );
                 });
         }
@@ -974,8 +974,8 @@ impl LauncherApp {
             .exact_size(theme::RAIL_WIDTH)
             .frame(
                 Frame::new()
-                    .fill(theme::BG_RAIL)
-                    .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                    .fill(theme::bg_rail())
+                    .stroke(Stroke::new(1.0, theme::border_subtle()))
                     .inner_margin(Margin::symmetric(12, 14)),
             )
             .show(ui, |ui| {
@@ -995,15 +995,15 @@ impl LauncherApp {
                         painter.rect_stroke(
                             logo_rect,
                             CornerRadius::same(8),
-                            Stroke::new(1.5, theme::with_alpha(theme::ACCENT_PINK, 165)),
+                            Stroke::new(1.5, theme::with_alpha(theme::accent_pink(), 165)),
                             StrokeKind::Inside,
                         );
                     } else {
-                        painter.rect_filled(logo_rect, CornerRadius::same(8), theme::BG_SURFACE_2);
+                        painter.rect_filled(logo_rect, CornerRadius::same(8), theme::bg_surface_2());
                         painter.rect_stroke(
                             logo_rect,
                             CornerRadius::same(8),
-                            Stroke::new(1.5, theme::ACCENT_PINK),
+                            Stroke::new(1.5, theme::accent_pink()),
                             StrokeKind::Inside,
                         );
                         painter.text(
@@ -1011,7 +1011,7 @@ impl LauncherApp {
                             Align2::CENTER_CENTER,
                             "VI",
                             theme::font_display(20.0),
-                            theme::ACCENT_GOLD,
+                            theme::accent_gold(),
                         );
                     }
 
@@ -1020,12 +1020,12 @@ impl LauncherApp {
                         ui.label(
                             RichText::new("GRAND THEFT AUTO VI")
                                 .font(theme::font_display(12.5))
-                                .color(theme::TEXT_PRIMARY),
+                                .color(theme::text_primary()),
                         );
                         ui.label(
                             RichText::new("Hustler Native Launcher")
                                 .font(theme::font_body(11.0))
-                                .color(theme::ACCENT_PINK),
+                                .color(theme::accent_pink()),
                         );
                         let rel = self
                             .state
@@ -1046,7 +1046,7 @@ impl LauncherApp {
                         ui.label(
                             RichText::new(format!("{rel}{vise}"))
                                 .font(theme::font_mono(10.0))
-                                .color(theme::TEXT_MUTED),
+                                .color(theme::text_muted()),
                         );
                     });
                 });
@@ -1055,8 +1055,8 @@ impl LauncherApp {
 
                 // Console Tier + Active Runner quick pill
                 Frame::new()
-                    .fill(theme::BG_SURFACE_1)
-                    .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                    .fill(theme::bg_surface_1())
+                    .stroke(Stroke::new(1.0, theme::border_subtle()))
                     .corner_radius(CornerRadius::same(8))
                     .inner_margin(Margin::symmetric(10, 7))
                     .show(ui, |ui| {
@@ -1080,7 +1080,7 @@ impl LauncherApp {
                         ui.label(
                             RichText::new(self.state.active_runner_name())
                                 .font(theme::font_body(11.5))
-                                .color(theme::TEXT_SECONDARY),
+                                .color(theme::text_secondary()),
                         );
                     });
 
@@ -1088,7 +1088,7 @@ impl LauncherApp {
                 ui.label(
                     RichText::new("NAVIGATION")
                         .font(theme::font_semibold(10.0))
-                        .color(theme::TEXT_MUTED),
+                        .color(theme::text_muted()),
                 );
                 ui.add_space(4.0);
 
@@ -1107,9 +1107,9 @@ impl LauncherApp {
 
                     let painter = ui.painter();
                     let bg = if active {
-                        theme::with_alpha(theme::ACCENT_PINK, 36)
+                        theme::with_alpha(theme::accent_pink(), 36)
                     } else if resp.hovered() {
-                        theme::BG_SURFACE_2
+                        theme::bg_surface_2()
                     } else {
                         Color32::TRANSPARENT
                     };
@@ -1119,11 +1119,11 @@ impl LauncherApp {
                             Pos2::new(rect.left() + 1.0, rect.top() + 7.0),
                             Pos2::new(rect.left() + 4.5, rect.bottom() - 7.0),
                         );
-                        painter.rect_filled(bar, CornerRadius::same(2), theme::ACCENT_PINK);
+                        painter.rect_filled(bar, CornerRadius::same(2), theme::accent_pink());
                         painter.rect_stroke(
                             rect,
                             CornerRadius::same(8),
-                            Stroke::new(1.0, theme::with_alpha(theme::ACCENT_PINK, 95)),
+                            Stroke::new(1.0, theme::with_alpha(theme::accent_pink(), 95)),
                             StrokeKind::Inside,
                         );
                     }
@@ -1133,9 +1133,9 @@ impl LauncherApp {
                         Pos2::new(rect.left() + 20.0, rect.center().y),
                         route,
                         if active {
-                            theme::ACCENT_PINK
+                            theme::accent_pink()
                         } else {
-                            theme::TEXT_MUTED
+                            theme::text_muted()
                         },
                     );
                     painter.text(
@@ -1144,44 +1144,44 @@ impl LauncherApp {
                         route.label(),
                         theme::font_semibold(13.0),
                         if active {
-                            theme::TEXT_PRIMARY
+                            theme::text_primary()
                         } else {
-                            theme::TEXT_SECONDARY
+                            theme::text_secondary()
                         },
                     );
 
                     // Right-aligned badge indicator
                     let badge_info: Option<(String, Color32)> = if is_dirty {
-                        Some(("●".to_string(), theme::ACCENT_GOLD))
+                        Some(("●".to_string(), theme::accent_gold()))
                     } else {
                         match route {
                             Route::Controls if self.state.nav_badges.controls_conflicts > 0 => {
                                 Some((
                                     self.state.nav_badges.controls_conflicts.to_string(),
-                                    theme::ACCENT_CRIMSON,
+                                    theme::accent_crimson(),
                                 ))
                             }
                             Route::Mods if self.state.nav_badges.mods_warnings > 0 => Some((
                                 self.state.nav_badges.mods_warnings.to_string(),
-                                theme::ACCENT_GOLD,
+                                theme::accent_gold(),
                             )),
                             Route::Saves if self.state.nav_badges.saves_warning => {
-                                Some(("!".to_string(), theme::ACCENT_CRIMSON))
+                                Some(("!".to_string(), theme::accent_crimson()))
                             }
                             Route::PortWatch if self.state.nav_badges.portwatch_updates > 0 => {
                                 Some((
                                     self.state.nav_badges.portwatch_updates.to_string(),
-                                    theme::ACCENT_TEAL,
+                                    theme::accent_teal(),
                                 ))
                             }
                             Route::Diagnostics if self.state.nav_badges.diag_alerts > 0 => Some((
                                 self.state.nav_badges.diag_alerts.to_string(),
-                                theme::ACCENT_GOLD,
+                                theme::accent_gold(),
                             )),
                             Route::Graphics if self.state.nav_badges.graphics_modified > 0 => {
                                 Some((
                                     self.state.nav_badges.graphics_modified.to_string(),
-                                    theme::ACCENT_TEAL,
+                                    theme::accent_teal(),
                                 ))
                             }
                             _ => None,
@@ -1215,10 +1215,10 @@ impl LauncherApp {
                             egui::Button::new(
                                 RichText::new(console_lbl)
                                     .font(theme::font_mono(11.0))
-                                    .color(theme::TEXT_SECONDARY),
+                                    .color(theme::text_secondary()),
                             )
-                            .fill(theme::BG_SURFACE_1)
-                            .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                            .fill(theme::bg_surface_1())
+                            .stroke(Stroke::new(1.0, theme::border_subtle()))
                             .corner_radius(CornerRadius::same(7)),
                         )
                         .clicked()
@@ -1230,8 +1230,8 @@ impl LauncherApp {
 
                     // Compact Display Target + 1-click Launcher Monitor Swap strip
                     Frame::new()
-                        .fill(theme::BG_SURFACE_1)
-                        .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                        .fill(theme::bg_surface_1())
+                        .stroke(Stroke::new(1.0, theme::border_subtle()))
                         .corner_radius(CornerRadius::same(7))
                         .inner_margin(Margin::symmetric(8, 5))
                         .show(ui, |ui| {
@@ -1260,7 +1260,7 @@ impl LauncherApp {
                                                 egui::Button::new(
                                                     RichText::new("Swap Win")
                                                         .font(theme::font_semibold(10.5))
-                                                        .color(theme::ACCENT_TEAL),
+                                                        .color(theme::accent_teal()),
                                                 )
                                                 .fill(BadgeTone::Teal.fill())
                                                 .stroke(Stroke::new(1.0, BadgeTone::Teal.border()))
@@ -1280,7 +1280,7 @@ impl LauncherApp {
                                                         egui::Button::new(
                                                             RichText::new(disp_short)
                                                                 .font(theme::font_mono(10.5))
-                                                                .color(theme::TEXT_SECONDARY),
+                                                                .color(theme::text_secondary()),
                                                         )
                                                         .fill(Color32::TRANSPARENT)
                                                         .stroke(Stroke::NONE),
@@ -1335,11 +1335,11 @@ impl LauncherApp {
                     // Status indicator line
                     ui.horizontal(|ui| {
                         let (dot_col, status_txt) = if running {
-                            (theme::ACCENT_GOLD, "Session Active (Locked)")
+                            (theme::accent_gold(), "Session Active (Locked)")
                         } else if self.state.has_any_dirty() {
-                            (theme::ACCENT_PINK, "Unsaved Drafts")
+                            (theme::accent_pink(), "Unsaved Drafts")
                         } else {
-                            (theme::ACCENT_MINT, "Ready to Launch")
+                            (theme::accent_mint(), "Ready to Launch")
                         };
                         let (dot_r, _) = ui.allocate_exact_size(Vec2::splat(10.0), egui::Sense::hover());
                         ui.painter().circle_filled(dot_r.center(), 4.0, dot_col);
@@ -1456,8 +1456,8 @@ impl LauncherApp {
             .default_size(self.state.console_drawer.height)
             .frame(
                 Frame::new()
-                    .fill(theme::BG_RAIL)
-                    .stroke(Stroke::new(1.0, theme::BORDER_STRONG))
+                    .fill(theme::bg_rail())
+                    .stroke(Stroke::new(1.0, theme::border_strong()))
                     .inner_margin(Margin::symmetric(12, 8)),
             )
             .show(ui, |ui| {
@@ -1465,7 +1465,7 @@ impl LauncherApp {
                     ui.label(
                         RichText::new("LIVE LAUNCH CONSOLE")
                             .font(theme::font_semibold(11.5))
-                            .color(theme::ACCENT_TEAL),
+                            .color(theme::accent_teal()),
                     );
                     widgets::pill_badge(
                         ui,
@@ -1513,7 +1513,7 @@ impl LauncherApp {
                         ui.label(
                             RichText::new("No live output yet - click PLAY GTA VI or open Diagnostics -> Log Inspector.")
                                 .font(theme::font_mono(11.5))
-                                .color(theme::TEXT_MUTED),
+                                .color(theme::text_muted()),
                         );
                     });
                 } else {
@@ -1541,7 +1541,7 @@ impl LauncherApp {
                                 ui.label(ansi::ansi_line_to_layout_job(
                                     line,
                                     11.5,
-                                    theme::TEXT_SECONDARY,
+                                    theme::text_secondary(),
                                 ));
                             }
                         }
@@ -1563,7 +1563,7 @@ impl LauncherApp {
                 ui.set_max_width(360.0);
                 for toast in &self.state.toasts {
                     Frame::new()
-                        .fill(theme::BG_SURFACE_2)
+                        .fill(theme::bg_surface_2())
                         .stroke(Stroke::new(1.2, toast.tone.border()))
                         .corner_radius(CornerRadius::same(10))
                         .inner_margin(Margin::symmetric(12, 9))
@@ -1579,7 +1579,7 @@ impl LauncherApp {
                                         ui.label(
                                             RichText::new(&toast.message)
                                                 .font(theme::font_body(11.5))
-                                                .color(theme::TEXT_SECONDARY),
+                                                .color(theme::text_secondary()),
                                         );
                                     }
                                 });
@@ -1702,7 +1702,7 @@ impl eframe::App for LauncherApp {
         CentralPanel::default()
             .frame(
                 Frame::new()
-                    .fill(theme::BG_CANVAS)
+                    .fill(theme::bg_canvas())
                     .inner_margin(Margin::symmetric(18, 16)),
             )
             .show(ui, |ui| {

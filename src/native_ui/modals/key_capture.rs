@@ -429,8 +429,8 @@ impl KeyCaptureModal {
             .interactable(true)
             .show(ctx, |ui| {
                 Frame::new()
-                    .fill(theme::BG_SURFACE_1)
-                    .stroke(Stroke::new(1.5, theme::BORDER_PINK_GLOW))
+                    .fill(theme::bg_surface_1())
+                    .stroke(Stroke::new(1.5, theme::border_pink_glow()))
                     .shadow(Shadow {
                         offset: [0, 14],
                         blur: 32,
@@ -453,13 +453,13 @@ impl KeyCaptureModal {
                                 ui.label(
                                     RichText::new(&req.title)
                                         .font(theme::font_display(16.5))
-                                        .color(theme::TEXT_PRIMARY),
+                                        .color(theme::text_primary()),
                                 );
                                 if !req.subtitle.is_empty() {
                                     ui.label(
                                         RichText::new(&req.subtitle)
                                             .font(theme::font_body(12.0))
-                                            .color(theme::TEXT_MUTED),
+                                            .color(theme::text_muted()),
                                     );
                                 }
                             });
@@ -487,7 +487,7 @@ impl KeyCaptureModal {
                             ui.label(
                                 RichText::new("Current binding:")
                                     .font(theme::font_body(12.0))
-                                    .color(theme::TEXT_MUTED),
+                                    .color(theme::text_muted()),
                             );
                             let cur_lbl = if req.current_value.trim().is_empty() {
                                 "Unbound".to_string()
@@ -501,7 +501,7 @@ impl KeyCaptureModal {
                                     ui.label(
                                         RichText::new("Zero global hooks · Scoped capture well")
                                             .font(theme::font_mono(10.5))
-                                            .color(theme::TEXT_MUTED),
+                                            .color(theme::text_muted()),
                                     );
                                 },
                             );
@@ -512,18 +512,18 @@ impl KeyCaptureModal {
                         // === Dedicated Focusable Capture Well ===
                         // Mouse buttons & scroll wheel are ONLY captured inside `well_rect`!
                         let well_border = if self.error.is_some() {
-                            theme::ACCENT_CRIMSON
+                            theme::accent_crimson()
                         } else if self.captured.is_some() {
-                            theme::ACCENT_TEAL
+                            theme::accent_teal()
                         } else {
-                            theme::ACCENT_PINK
+                            theme::accent_pink()
                         };
                         let well_bg = if self.error.is_some() {
-                            theme::with_alpha(theme::ACCENT_CRIMSON, 18)
+                            theme::with_alpha(theme::accent_crimson(), 18)
                         } else if self.captured.is_some() {
-                            theme::with_alpha(theme::ACCENT_TEAL, 16)
+                            theme::with_alpha(theme::accent_teal(), 16)
                         } else {
-                            theme::BG_INPUT
+                            theme::bg_input()
                         };
 
                         let well_size = Vec2::new(ui.available_width(), 112.0);
@@ -553,11 +553,11 @@ impl KeyCaptureModal {
                                     Pos2::new(well_rect.center().x, well_rect.center().y - 14.0),
                                     Vec2::new(cap_w, 42.0),
                                 );
-                                p.rect_filled(cap_rect, CornerRadius::same(8), theme::BG_SURFACE_3);
+                                p.rect_filled(cap_rect, CornerRadius::same(8), theme::bg_surface_3());
                                 p.rect_stroke(
                                     cap_rect,
                                     CornerRadius::same(8),
-                                    Stroke::new(1.5, theme::ACCENT_TEAL),
+                                    Stroke::new(1.5, theme::accent_teal()),
                                     StrokeKind::Inside,
                                 );
                                 p.text(
@@ -565,7 +565,7 @@ impl KeyCaptureModal {
                                     Align2::CENTER_CENTER,
                                     &cap.display_label,
                                     theme::font_mono(18.0),
-                                    theme::TEXT_PRIMARY,
+                                    theme::text_primary(),
                                 );
                                 p.text(
                                     Pos2::new(well_rect.center().x, well_rect.center().y + 24.0),
@@ -575,7 +575,7 @@ impl KeyCaptureModal {
                                         cap.source_label
                                     ),
                                     theme::font_body(11.5),
-                                    theme::TEXT_SECONDARY,
+                                    theme::text_secondary(),
                                 );
                             } else {
                                 let waiting_title = if req.mode.is_pad() {
@@ -599,7 +599,7 @@ impl KeyCaptureModal {
                                     Align2::CENTER_CENTER,
                                     req.mode.instruction(),
                                     theme::font_body(11.5),
-                                    theme::TEXT_SECONDARY,
+                                    theme::text_secondary(),
                                 );
                             }
                         }
@@ -611,7 +611,7 @@ impl KeyCaptureModal {
                                 ui.label(
                                     RichText::new("Chord Modifiers:")
                                         .font(theme::font_semibold(12.0))
-                                        .color(theme::TEXT_SECONDARY),
+                                        .color(theme::text_secondary()),
                                 );
                                 let mut mod_changed = false;
                                 if ui.checkbox(&mut self.chord_ctrl, "Ctrl").changed() {
@@ -645,7 +645,7 @@ impl KeyCaptureModal {
                             ui.label(
                                 RichText::new("Or select a DrivingOverhaul pad button:")
                                     .font(theme::font_semibold(11.5))
-                                    .color(theme::TEXT_MUTED),
+                                    .color(theme::text_muted()),
                             );
                             ui.add_space(4.0);
                             ui.horizontal_wrapped(|ui| {
@@ -654,7 +654,7 @@ impl KeyCaptureModal {
                                         .captured
                                         .as_ref()
                                         .is_some_and(|c| c.formatted_value == idx.to_string());
-                                    let hi = if active { Some(theme::ACCENT_TEAL) } else { None };
+                                    let hi = if active { Some(theme::accent_teal()) } else { None };
                                     if widgets::keycap_chip(ui, label, hi).clicked() {
                                         self.apply_pad_single(&req, idx, label, "Pad Grid", state);
                                     }
@@ -666,7 +666,7 @@ impl KeyCaptureModal {
                                 ui.label(
                                     RichText::new("Or click 2 buttons to build a combo:")
                                         .font(theme::font_semibold(11.5))
-                                        .color(theme::TEXT_MUTED),
+                                        .color(theme::text_muted()),
                                 );
                                 if !self.held_pad_buttons.is_empty() {
                                     let held_txt =
@@ -680,9 +680,9 @@ impl KeyCaptureModal {
                                     let is_a = self.selected_pad_a.as_deref() == Some(btn);
                                     let is_b = self.selected_pad_b.as_deref() == Some(btn);
                                     let hi = if is_a {
-                                        Some(theme::ACCENT_PINK)
+                                        Some(theme::accent_pink())
                                     } else if is_b {
-                                        Some(theme::ACCENT_TEAL)
+                                        Some(theme::accent_teal())
                                     } else {
                                         None
                                     };
@@ -715,8 +715,8 @@ impl KeyCaptureModal {
                             if !req.mode.is_pad() {
                                 ui.add_space(10.0);
                                 Frame::new()
-                                    .fill(theme::BG_SURFACE_2)
-                                    .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                                    .fill(theme::bg_surface_2())
+                                    .stroke(Stroke::new(1.0, theme::border_subtle()))
                                     .corner_radius(CornerRadius::same(8))
                                     .inner_margin(Margin::symmetric(10, 8))
                                     .show(ui, |ui| {
@@ -777,8 +777,8 @@ impl KeyCaptureModal {
                         } else if !self.conflicts.is_empty() {
                             ui.add_space(8.0);
                             Frame::new()
-                                .fill(theme::BG_SURFACE_2)
-                                .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                                .fill(theme::bg_surface_2())
+                                .stroke(Stroke::new(1.0, theme::border_subtle()))
                                 .corner_radius(CornerRadius::same(8))
                                 .inner_margin(Margin::symmetric(10, 8))
                                 .show(ui, |ui| {
@@ -789,7 +789,7 @@ impl KeyCaptureModal {
                                             self.conflicts.len()
                                         ))
                                         .font(theme::font_semibold(11.5))
-                                        .color(theme::TEXT_SECONDARY),
+                                        .color(theme::text_secondary()),
                                     );
                                     ui.add_space(4.0);
                                     for item in &self.conflicts {
@@ -807,7 +807,7 @@ impl KeyCaptureModal {
                                             ui.label(
                                                 RichText::new(&item.message)
                                                     .font(theme::font_body(11.5))
-                                                    .color(theme::TEXT_PRIMARY),
+                                                    .color(theme::text_primary()),
                                             );
                                         });
                                     }
@@ -821,7 +821,7 @@ impl KeyCaptureModal {
                                         "No reserved engine or same-section collisions detected.",
                                     )
                                     .font(theme::font_body(11.5))
-                                    .color(theme::TEXT_MUTED),
+                                    .color(theme::text_muted()),
                                 );
                             });
                         }
@@ -843,13 +843,13 @@ impl KeyCaptureModal {
                                             RichText::new("Bind Esc")
                                                 .font(theme::font_semibold(11.5))
                                                 .color(if esc_allowed {
-                                                    theme::TEXT_SECONDARY
+                                                    theme::text_secondary()
                                                 } else {
-                                                    theme::TEXT_MUTED
+                                                    theme::text_muted()
                                                 }),
                                         )
-                                        .fill(theme::BG_SURFACE_2)
-                                        .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                                        .fill(theme::bg_surface_2())
+                                        .stroke(Stroke::new(1.0, theme::border_subtle()))
                                         .corner_radius(CornerRadius::same(7)),
                                     )
                                     .on_hover_text(if esc_allowed {
@@ -1357,18 +1357,18 @@ fn render_dialect_cell(ui: &mut egui::Ui, label: &str, value: &str, active: bool
             RichText::new(label)
                 .font(theme::font_semibold(10.0))
                 .color(if active {
-                    theme::ACCENT_PINK
+                    theme::accent_pink()
                 } else {
-                    theme::TEXT_MUTED
+                    theme::text_muted()
                 }),
         );
         ui.label(
             RichText::new(value)
                 .font(theme::font_mono(12.0))
                 .color(if active {
-                    theme::TEXT_PRIMARY
+                    theme::text_primary()
                 } else {
-                    theme::TEXT_SECONDARY
+                    theme::text_secondary()
                 }),
         );
     });

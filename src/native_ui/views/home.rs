@@ -144,10 +144,10 @@ impl HomeView {
         let hero_h = (avail_w * 0.305).clamp(288.0, 446.0);
 
         let hero_card = Frame::new()
-            .fill(theme::BG_SURFACE_1)
+            .fill(theme::bg_surface_1())
             .stroke(Stroke::new(
                 1.0,
-                theme::with_alpha(theme::ACCENT_PINK, 95),
+                theme::with_alpha(theme::accent_pink(), 95),
             ))
             .corner_radius(CornerRadius::same(theme::RADIUS_LG))
             .inner_margin(Margin::ZERO);
@@ -172,20 +172,20 @@ impl HomeView {
                 if let Some(ref tex) = state.splash_texture {
                     widgets::paint_cover_image_cropped(painter, hero_rect, tex, 0.42, top_round);
                 } else {
-                    painter.rect_filled(hero_rect, top_round, theme::BG_SURFACE_2);
+                    painter.rect_filled(hero_rect, top_round, theme::bg_surface_2());
                     painter.text(
                         hero_rect.center() - Vec2::new(0.0, 12.0),
                         Align2::CENTER_CENTER,
                         "VI",
                         theme::font_display(64.0),
-                        theme::ACCENT_GOLD,
+                        theme::accent_gold(),
                     );
                     painter.text(
                         hero_rect.center() + Vec2::new(0.0, 30.0),
                         Align2::CENTER_CENTER,
                         "GRAND THEFT AUTO VI",
                         theme::font_semibold(14.0),
-                        theme::TEXT_SECONDARY,
+                        theme::text_secondary(),
                     );
                 }
 
@@ -194,14 +194,14 @@ impl HomeView {
                     hero_rect.left_top(),
                     Pos2::new(hero_rect.right(), hero_rect.top() + 54.0),
                 );
-                widgets::paint_vertical_scrim(painter, top_scrim, 145, 0, theme::BG_CANVAS);
+                widgets::paint_vertical_scrim(painter, top_scrim, 145, 0, theme::bg_canvas());
 
                 // Tight bottom rim vignette ONLY (leaves "auto" bright and clear)
                 let bot_scrim = Rect::from_min_max(
                     Pos2::new(hero_rect.left(), hero_rect.bottom() - 62.0),
                     hero_rect.right_bottom(),
                 );
-                widgets::paint_vertical_scrim(painter, bot_scrim, 0, 230, theme::BG_RAIL);
+                widgets::paint_vertical_scrim(painter, bot_scrim, 0, 230, theme::bg_rail());
 
                 // Floating translucent pills along top edge of banner
                 let pill_y = hero_rect.top() + 12.0;
@@ -211,9 +211,9 @@ impl HomeView {
                     "Xbox Series X Profile"
                 };
                 let tier_dot = if is_series_s {
-                    theme::ACCENT_GOLD
+                    theme::accent_gold()
                 } else {
-                    theme::ACCENT_TEAL
+                    theme::accent_teal()
                 };
                 let pill1_r = paint_glass_pill(
                     painter,
@@ -226,7 +226,7 @@ impl HomeView {
                 let runner_pill_r = paint_glass_pill(
                     painter,
                     Pos2::new(pill1_r.right() + 8.0, pill_y),
-                    theme::ACCENT_VIOLET,
+                    theme::accent_violet(),
                     &runner_pill_text,
                     false,
                 );
@@ -245,9 +245,9 @@ impl HomeView {
                 // Target Display pill (only painted when horizontal space allows zero overlap)
                 let disp_pill_text = state.monitors.hero_pill_label();
                 let disp_dot = if state.monitors.target_game_monitor.is_some() {
-                    theme::ACCENT_PINK
+                    theme::accent_pink()
                 } else {
-                    theme::ACCENT_TEAL
+                    theme::accent_teal()
                 };
                 if runner_pill_r.right() + 260.0 < hero_rect.right() - 190.0 {
                     let disp_pill_r = paint_glass_pill(
@@ -275,11 +275,11 @@ impl HomeView {
                         Some(pid) => format!("Running · PID {pid}"),
                         None => "Active Game Session".to_string(),
                     };
-                    (theme::ACCENT_PINK, s)
+                    (theme::accent_pink(), s)
                 } else if ready {
-                    (theme::ACCENT_MINT, format!("Ready · Hustler v{expected_rel}"))
+                    (theme::accent_mint(), format!("Ready · Hustler v{expected_rel}"))
                 } else {
-                    (theme::ACCENT_GOLD, "Preflight Attention Needed".to_string())
+                    (theme::accent_gold(), "Preflight Attention Needed".to_string())
                 };
                 paint_glass_pill(
                     painter,
@@ -292,10 +292,10 @@ impl HomeView {
 
             // 2. Integrated Launch Command Deck
             Frame::new()
-                .fill(theme::BG_RAIL)
+                .fill(theme::bg_rail())
                 .stroke(Stroke::new(
                     1.0,
-                    theme::with_alpha(theme::ACCENT_PINK, 65),
+                    theme::with_alpha(theme::accent_pink(), 65),
                 ))
                 .corner_radius(CornerRadius {
                     nw: 0,
@@ -386,7 +386,7 @@ impl HomeView {
                                     egui::Button::new(
                                         RichText::new("PLAY.cmd Setup")
                                             .font(theme::font_body(12.0))
-                                            .color(theme::TEXT_SECONDARY),
+                                            .color(theme::text_secondary()),
                                     )
                                     .fill(Color32::TRANSPARENT)
                                     .stroke(Stroke::NONE),
@@ -450,7 +450,7 @@ impl HomeView {
                         ui.label(
                             RichText::new("Target Display")
                                 .font(theme::font_semibold(11.5))
-                                .color(theme::TEXT_SECONDARY),
+                                .color(theme::text_secondary()),
                         );
 
                         egui::ComboBox::from_id_salt("home_target_monitor_combo")
@@ -502,20 +502,20 @@ impl HomeView {
                                         .color(if multi_mon {
                                             BadgeTone::Teal.accent()
                                         } else {
-                                            theme::TEXT_MUTED
+                                            theme::text_muted()
                                         }),
                                 )
                                 .fill(if multi_mon {
                                     BadgeTone::Teal.fill()
                                 } else {
-                                    theme::BG_SURFACE_2
+                                    theme::bg_surface_2()
                                 })
                                 .stroke(Stroke::new(
                                     1.0,
                                     if multi_mon {
                                         BadgeTone::Teal.border()
                                     } else {
-                                        theme::BORDER_SUBTLE
+                                        theme::border_subtle()
                                     },
                                 ))
                                 .corner_radius(CornerRadius::same(7)),
@@ -962,8 +962,8 @@ impl HomeView {
                             .map(|p| p.name.as_str());
 
                         Frame::new()
-                            .fill(theme::BG_SURFACE_2)
-                            .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                            .fill(theme::bg_surface_2())
+                            .stroke(Stroke::new(1.0, theme::border_subtle()))
                             .corner_radius(CornerRadius::same(8))
                             .inner_margin(Margin::symmetric(12, 8))
                             .show(ui, |ui| {
@@ -973,7 +973,7 @@ impl HomeView {
                                     ui.label(
                                         RichText::new("Quick Graphics Preset")
                                             .font(theme::font_semibold(12.5))
-                                            .color(theme::TEXT_PRIMARY),
+                                            .color(theme::text_primary()),
                                     );
                                     ui.with_layout(
                                         egui::Layout::right_to_left(egui::Align::Center),
@@ -1034,22 +1034,22 @@ impl HomeView {
                                             RichText::new(lbl)
                                                 .font(theme::font_semibold(11.5))
                                                 .color(if sel {
-                                                    theme::TEXT_PRIMARY
+                                                    theme::text_primary()
                                                 } else {
-                                                    theme::TEXT_SECONDARY
+                                                    theme::text_secondary()
                                                 }),
                                         )
                                         .fill(if sel {
                                             theme::with_alpha(tone.accent(), 52)
                                         } else {
-                                            theme::BG_SURFACE_1
+                                            theme::bg_surface_1()
                                         })
                                         .stroke(Stroke::new(
                                             if sel { 1.2 } else { 1.0 },
                                             if sel {
                                                 tone.accent()
                                             } else {
-                                                theme::BORDER_SUBTLE
+                                                theme::border_subtle()
                                             },
                                         ))
                                         .corner_radius(CornerRadius::same(12));
@@ -1062,22 +1062,22 @@ impl HomeView {
                                         RichText::new("Custom")
                                             .font(theme::font_semibold(11.5))
                                             .color(if is_custom_active {
-                                                theme::TEXT_PRIMARY
+                                                theme::text_primary()
                                             } else {
-                                                theme::TEXT_SECONDARY
+                                                theme::text_secondary()
                                             }),
                                     )
                                     .fill(if is_custom_active {
-                                        theme::with_alpha(theme::ACCENT_CORAL, 50)
+                                        theme::with_alpha(theme::accent_coral(), 50)
                                     } else {
-                                        theme::BG_SURFACE_1
+                                        theme::bg_surface_1()
                                     })
                                     .stroke(Stroke::new(
                                         if is_custom_active { 1.2 } else { 1.0 },
                                         if is_custom_active {
-                                            theme::ACCENT_CORAL
+                                            theme::accent_coral()
                                         } else {
-                                            theme::BORDER_SUBTLE
+                                            theme::border_subtle()
                                         },
                                     ))
                                     .corner_radius(CornerRadius::same(12));
@@ -1113,8 +1113,8 @@ impl HomeView {
 
                         // Ray Reconstruction row
                         Frame::new()
-                            .fill(theme::BG_SURFACE_2)
-                            .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                            .fill(theme::bg_surface_2())
+                            .stroke(Stroke::new(1.0, theme::border_subtle()))
                             .corner_radius(CornerRadius::same(8))
                             .inner_margin(Margin::symmetric(12, 9))
                             .show(ui, |ui| {
@@ -1146,7 +1146,7 @@ impl HomeView {
                                                         ui.label(
                                                             RichText::new("NVIDIA Ray Reconstruction")
                                                                 .font(theme::font_semibold(13.0))
-                                                                .color(theme::TEXT_PRIMARY),
+                                                                .color(theme::text_primary()),
                                                         );
                                                         widgets::pill_badge(
                                                             ui,
@@ -1160,7 +1160,7 @@ impl HomeView {
                                                                 "Syncs rays.txt + ray_reconstruction; launcher omits LARP_RR so F10 stays unlocked.",
                                                             )
                                                             .font(theme::font_body(11.5))
-                                                            .color(theme::TEXT_MUTED),
+                                                            .color(theme::text_muted()),
                                                         )
                                                         .wrap(),
                                                     );
@@ -1178,13 +1178,13 @@ impl HomeView {
                         let resolved_owned = ent.resolved_larp_owned();
                         let ult_active = ent.ultimate_edition_enabled && resolved_owned.is_some();
                         Frame::new()
-                            .fill(theme::BG_SURFACE_2)
+                            .fill(theme::bg_surface_2())
                             .stroke(Stroke::new(
                                 1.0,
                                 if ult_active {
                                     BadgeTone::Gold.border()
                                 } else {
-                                    theme::BORDER_SUBTLE
+                                    theme::border_subtle()
                                 },
                             ))
                             .corner_radius(CornerRadius::same(8))
@@ -1230,7 +1230,7 @@ impl HomeView {
                                                         ui.label(
                                                             RichText::new("Ultimate Edition (LARP_OWNED)")
                                                                 .font(theme::font_semibold(13.0))
-                                                                .color(theme::TEXT_PRIMARY),
+                                                                .color(theme::text_primary()),
                                                         );
                                                         widgets::pill_badge(
                                                             ui,
@@ -1256,7 +1256,7 @@ impl HomeView {
                                                         egui::Label::new(
                                                             RichText::new(sub)
                                                                 .font(theme::font_body(11.5))
-                                                                .color(theme::TEXT_MUTED),
+                                                                .color(theme::text_muted()),
                                                         )
                                                         .wrap(),
                                                     );
@@ -1278,7 +1278,7 @@ impl HomeView {
                                 ui.label(
                                     RichText::new("DLSS Model (dlss-preset.txt)")
                                         .font(theme::font_semibold(11.5))
-                                        .color(theme::TEXT_SECONDARY),
+                                        .color(theme::text_secondary()),
                                 );
                                 ui.add_space(2.0);
                                 let current_lbl = DLSS_PRESET_OPTIONS
@@ -1312,7 +1312,7 @@ impl HomeView {
                                 ui.label(
                                     RichText::new("RR Model (rr-preset.txt)")
                                         .font(theme::font_semibold(11.5))
-                                        .color(theme::TEXT_SECONDARY),
+                                        .color(theme::text_secondary()),
                                 );
                                 ui.add_space(2.0);
                                 let current_lbl = RR_PRESET_OPTIONS
@@ -1506,10 +1506,10 @@ impl HomeView {
                                     egui::Button::new(
                                         RichText::new("Setup / Repair")
                                             .font(theme::font_semibold(12.0))
-                                            .color(theme::TEXT_PRIMARY),
+                                            .color(theme::text_primary()),
                                     )
-                                    .fill(theme::BG_SURFACE_2)
-                                    .stroke(Stroke::new(1.0, theme::BORDER_STRONG))
+                                    .fill(theme::bg_surface_2())
+                                    .stroke(Stroke::new(1.0, theme::border_strong()))
                                     .corner_radius(CornerRadius::same(7)),
                                 )
                                 .clicked()
@@ -1825,7 +1825,7 @@ fn paint_glass_pill(
     let galley = painter.layout_no_wrap(
         text.to_string(),
         theme::font_semibold(11.5),
-        theme::TEXT_PRIMARY,
+        theme::text_primary(),
     );
     let pad_x = 10.0;
     let dot_space = 13.0;
@@ -1840,7 +1840,7 @@ fn paint_glass_pill(
     painter.rect_filled(
         rect,
         CornerRadius::same(12),
-        theme::with_alpha(theme::BG_CANVAS, 198),
+        theme::with_alpha(theme::bg_canvas(), 198),
     );
     painter.rect_stroke(
         rect,
@@ -1855,7 +1855,7 @@ fn paint_glass_pill(
             rect.center().y - galley.size().y * 0.5,
         ),
         galley,
-        theme::TEXT_PRIMARY,
+        theme::text_primary(),
     );
     rect
 }
@@ -1874,12 +1874,12 @@ fn render_tier_card(
     let fill = if active {
         theme::with_alpha(tone.accent(), 24)
     } else {
-        theme::BG_SURFACE_1
+        theme::bg_surface_1()
     };
     let stroke_col = if active {
         tone.border()
     } else {
-        theme::BORDER_SUBTLE
+        theme::border_subtle()
     };
 
     let resp = Frame::new()
@@ -1896,7 +1896,7 @@ fn render_tier_card(
                     ui.label(
                         RichText::new(title)
                             .font(theme::font_display(14.0))
-                            .color(theme::TEXT_PRIMARY),
+                            .color(theme::text_primary()),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         widgets::pill_badge(
@@ -1911,7 +1911,7 @@ fn render_tier_card(
                     egui::Label::new(
                         RichText::new(desc)
                             .font(theme::font_body(11.5))
-                            .color(theme::TEXT_SECONDARY),
+                            .color(theme::text_secondary()),
                     )
                     .wrap(),
                 );
@@ -1924,7 +1924,7 @@ fn render_tier_card(
                                 egui::Label::new(
                                     RichText::new(path_hint)
                                         .font(theme::font_mono(10.5))
-                                        .color(theme::TEXT_MUTED),
+                                        .color(theme::text_muted()),
                                 )
                                 .truncate(),
                             );
@@ -1956,7 +1956,7 @@ fn render_tier_card(
         ui.painter().rect_stroke(
             resp.rect,
             CornerRadius::same(theme::RADIUS_MD),
-            Stroke::new(1.0, theme::BORDER_PINK_GLOW),
+            Stroke::new(1.0, theme::border_pink_glow()),
             StrokeKind::Inside,
         );
     }
@@ -1971,13 +1971,13 @@ fn render_preflight_chip(
     tone: BadgeTone,
 ) -> bool {
     let border = match tone {
-        BadgeTone::Crimson => theme::with_alpha(theme::ACCENT_CRIMSON, 120),
-        BadgeTone::Gold => theme::with_alpha(theme::ACCENT_GOLD, 110),
-        _ => theme::BORDER_SUBTLE,
+        BadgeTone::Crimson => theme::with_alpha(theme::accent_crimson(), 120),
+        BadgeTone::Gold => theme::with_alpha(theme::accent_gold(), 110),
+        _ => theme::border_subtle(),
     };
 
     let resp = Frame::new()
-        .fill(theme::BG_SURFACE_1)
+        .fill(theme::bg_surface_1())
         .stroke(Stroke::new(1.0, border))
         .corner_radius(CornerRadius::same(theme::RADIUS_MD))
         .inner_margin(Margin::symmetric(12, 10))
@@ -1990,7 +1990,7 @@ fn render_preflight_chip(
                     ui.label(
                         RichText::new(kicker)
                             .font(theme::font_semibold(10.0))
-                            .color(theme::TEXT_MUTED),
+                            .color(theme::text_muted()),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let (dot_r, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
@@ -2003,7 +2003,7 @@ fn render_preflight_chip(
                     egui::Label::new(
                         RichText::new(value)
                             .font(theme::font_semibold(13.0))
-                            .color(theme::TEXT_PRIMARY),
+                            .color(theme::text_primary()),
                     )
                     .truncate(),
                 );
@@ -2013,7 +2013,7 @@ fn render_preflight_chip(
                     egui::Label::new(
                         RichText::new(sub)
                             .font(theme::font_mono(10.8))
-                            .color(theme::TEXT_SECONDARY),
+                            .color(theme::text_secondary()),
                     )
                     .wrap(),
                 );
@@ -2027,7 +2027,7 @@ fn render_preflight_chip(
         ui.painter().rect_stroke(
             resp.rect,
             CornerRadius::same(theme::RADIUS_MD),
-            Stroke::new(1.0, theme::BORDER_PINK_GLOW),
+            Stroke::new(1.0, theme::border_pink_glow()),
             StrokeKind::Inside,
         );
     }

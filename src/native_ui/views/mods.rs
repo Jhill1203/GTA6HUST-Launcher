@@ -895,11 +895,11 @@ impl ModsView {
         let ratio = (self.summary.active_luau_scripts as f32 / cap).clamp(0.0, 1.0);
         let pct = (ratio * 100.0).round() as u32;
         let cap_col = if pct >= 90 {
-            theme::ACCENT_CRIMSON
+            theme::accent_crimson()
         } else if pct >= 75 {
-            theme::ACCENT_GOLD
+            theme::accent_gold()
         } else {
-            theme::ACCENT_TEAL
+            theme::accent_teal()
         };
         let attention_total = self.summary.warnings + self.summary.failed + self.summary.updates;
 
@@ -972,12 +972,12 @@ impl ModsView {
 
     fn render_updates_and_guide_bar(&mut self, ui: &mut Ui, state: &mut SharedAppState) {
         let border = if self.online_updates_enabled {
-            theme::with_alpha(theme::ACCENT_TEAL, 115)
+            theme::with_alpha(theme::accent_teal(), 115)
         } else {
-            theme::with_alpha(theme::ACCENT_GOLD, 95)
+            theme::with_alpha(theme::accent_gold(), 95)
         };
         Frame::new()
-            .fill(theme::BG_SURFACE_1)
+            .fill(theme::bg_surface_1())
             .stroke(Stroke::new(1.0, border))
             .corner_radius(CornerRadius::same(theme::RADIUS_MD))
             .inner_margin(Margin::symmetric(14, 9))
@@ -1000,7 +1000,7 @@ impl ModsView {
                     ui.label(
                         RichText::new("Online Mod Updates")
                             .font(theme::font_semibold(12.5))
-                            .color(theme::TEXT_PRIMARY),
+                            .color(theme::text_primary()),
                     );
 
                     if self.online_updates_enabled {
@@ -1015,14 +1015,14 @@ impl ModsView {
                         ui.label(
                             RichText::new(status_txt)
                                 .font(theme::font_mono(11.0))
-                                .color(theme::TEXT_MUTED),
+                                .color(theme::text_muted()),
                         );
                     } else {
                         widgets::pill_badge(ui, "OFF (Offline - 0 Requests)", BadgeTone::Gold);
                         ui.label(
                             RichText::new("Strictly offline — zero outbound network checks")
                                 .font(theme::font_body(11.5))
-                                .color(theme::TEXT_SECONDARY),
+                                .color(theme::text_secondary()),
                         );
                     }
 
@@ -1046,22 +1046,22 @@ impl ModsView {
                                     RichText::new(lbl)
                                         .font(theme::font_semibold(12.0))
                                         .color(if can_check {
-                                            theme::ACCENT_TEAL
+                                            theme::accent_teal()
                                         } else {
-                                            theme::TEXT_MUTED
+                                            theme::text_muted()
                                         }),
                                 )
                                 .fill(if can_check {
                                     BadgeTone::Teal.fill()
                                 } else {
-                                    theme::BG_SURFACE_2
+                                    theme::bg_surface_2()
                                 })
                                 .stroke(Stroke::new(
                                     1.0,
                                     if can_check {
                                         BadgeTone::Teal.border()
                                     } else {
-                                        theme::BORDER_SUBTLE
+                                        theme::border_subtle()
                                     },
                                 ))
                                 .corner_radius(CornerRadius::same(8)),
@@ -1083,12 +1083,12 @@ impl ModsView {
     fn render_dropzone_bar(&mut self, ui: &mut Ui, state: &mut SharedAppState) {
         let running = state.is_game_running();
         let border = if running {
-            theme::BORDER_SUBTLE
+            theme::border_subtle()
         } else {
-            theme::with_alpha(theme::ACCENT_PINK, 130)
+            theme::with_alpha(theme::accent_pink(), 130)
         };
         Frame::new()
-            .fill(theme::BG_SURFACE_1)
+            .fill(theme::bg_surface_1())
             .stroke(Stroke::new(1.2, border))
             .corner_radius(CornerRadius::same(theme::RADIUS_MD))
             .inner_margin(Margin::symmetric(14, 11))
@@ -1109,9 +1109,9 @@ impl ModsView {
                                 })
                                 .font(theme::font_semibold(13.5))
                                 .color(if running {
-                                    theme::TEXT_MUTED
+                                    theme::text_muted()
                                 } else {
-                                    theme::TEXT_PRIMARY
+                                    theme::text_primary()
                                 }),
                             );
                             ui.label(
@@ -1119,7 +1119,7 @@ impl ModsView {
                                     "Supports .vmod, .zip, .7z, .dll, .asi (PE64 auto-classified), .luau, .dgtex, .ini - staged & collision-checked before writing.",
                                 )
                                 .font(theme::font_body(12.0))
-                                .color(theme::TEXT_SECONDARY),
+                                .color(theme::text_secondary()),
                             );
                         },
                     );
@@ -1131,10 +1131,10 @@ impl ModsView {
                                 egui::Button::new(
                                     RichText::new("Pick Mod Folder")
                                         .font(theme::font_semibold(12.0))
-                                        .color(theme::TEXT_PRIMARY),
+                                        .color(theme::text_primary()),
                                 )
-                                .fill(theme::BG_SURFACE_2)
-                                .stroke(Stroke::new(1.0, theme::BORDER_STRONG))
+                                .fill(theme::bg_surface_2())
+                                .stroke(Stroke::new(1.0, theme::border_strong()))
                                 .corner_radius(CornerRadius::same(8)),
                             )
                             .clicked()
@@ -1151,7 +1151,7 @@ impl ModsView {
                                 egui::Button::new(
                                     RichText::new("Pick Archive / File")
                                         .font(theme::font_semibold(12.0))
-                                        .color(theme::ACCENT_PINK),
+                                        .color(theme::accent_pink()),
                                 )
                                 .fill(BadgeTone::Pink.fill())
                                 .stroke(Stroke::new(1.0, BadgeTone::Pink.border()))
@@ -1191,12 +1191,12 @@ impl ModsView {
                 let fill = if active {
                     BadgeTone::Pink.fill()
                 } else {
-                    theme::BG_SURFACE_1
+                    theme::bg_surface_1()
                 };
                 let stroke = if active {
                     Stroke::new(1.0, BadgeTone::Pink.border())
                 } else {
-                    Stroke::new(1.0, theme::BORDER_SUBTLE)
+                    Stroke::new(1.0, theme::border_subtle())
                 };
                 let txt = format!("{} ({cnt})", flt.label());
                 let btn = egui::Button::new(
@@ -1207,9 +1207,9 @@ impl ModsView {
                             theme::font_body(12.0)
                         })
                         .color(if active {
-                            theme::TEXT_PRIMARY
+                            theme::text_primary()
                         } else {
-                            theme::TEXT_SECONDARY
+                            theme::text_secondary()
                         }),
                 )
                 .fill(fill)
@@ -1264,14 +1264,14 @@ impl ModsView {
             .clone();
 
         let accent = if !item.record.enabled {
-            theme::BORDER_SUBTLE
+            theme::border_subtle()
         } else {
             match rt.status {
-                RuntimeStatusKind::Failed => theme::ACCENT_CRIMSON,
-                RuntimeStatusKind::Warning => theme::ACCENT_GOLD,
-                _ if item.record.loader_kind == LoaderKind::MultiLayerBundle => theme::ACCENT_PINK,
-                _ if item.record.loader_kind == LoaderKind::HustlerNative => theme::ACCENT_TEAL,
-                _ => theme::BORDER_STRONG,
+                RuntimeStatusKind::Failed => theme::accent_crimson(),
+                RuntimeStatusKind::Warning => theme::accent_gold(),
+                _ if item.record.loader_kind == LoaderKind::MultiLayerBundle => theme::accent_pink(),
+                _ if item.record.loader_kind == LoaderKind::HustlerNative => theme::accent_teal(),
+                _ => theme::border_strong(),
             }
         };
 
@@ -1293,9 +1293,9 @@ impl ModsView {
                 let (chev_rect, chev_resp) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::click());
                 if ui.is_rect_visible(chev_rect) {
                     let bg = if chev_resp.hovered() {
-                        theme::BG_SURFACE_3
+                        theme::bg_surface_3()
                     } else {
-                        theme::BG_SURFACE_2
+                        theme::bg_surface_2()
                     };
                     ui.painter().rect_filled(chev_rect, CornerRadius::same(6), bg);
                     ui.painter().rect_stroke(
@@ -1304,9 +1304,9 @@ impl ModsView {
                         Stroke::new(
                             1.0,
                             if chev_resp.hovered() {
-                                theme::BORDER_PINK_GLOW
+                                theme::border_pink_glow()
                             } else {
-                                theme::BORDER_SUBTLE
+                                theme::border_subtle()
                             },
                         ),
                         StrokeKind::Inside,
@@ -1326,7 +1326,7 @@ impl ModsView {
                         ]
                     };
                     ui.painter()
-                        .add(egui::Shape::convex_polygon(pts, theme::TEXT_SECONDARY, Stroke::NONE));
+                        .add(egui::Shape::convex_polygon(pts, theme::text_secondary(), Stroke::NONE));
                 }
                 if chev_resp.clicked() {
                     want_toggle_expand = true;
@@ -1344,9 +1344,9 @@ impl ModsView {
                                     RichText::new(&item.record.display_name)
                                         .font(theme::font_semibold(14.5))
                                         .color(if item.record.enabled {
-                                            theme::TEXT_PRIMARY
+                                            theme::text_primary()
                                         } else {
-                                            theme::TEXT_SECONDARY
+                                            theme::text_secondary()
                                         }),
                                 )
                                 .sense(Sense::click()),
@@ -1366,7 +1366,7 @@ impl ModsView {
                                     ui.label(
                                         RichText::new(format!("v{clean_v}"))
                                             .font(theme::font_mono(11.0))
-                                            .color(theme::TEXT_MUTED),
+                                            .color(theme::text_muted()),
                                     );
                                 }
                             }
@@ -1409,7 +1409,7 @@ impl ModsView {
                                                 egui::Button::new(
                                                     RichText::new(lbl)
                                                         .font(theme::font_semibold(10.5))
-                                                        .color(theme::ACCENT_GOLD),
+                                                        .color(theme::accent_gold()),
                                                 )
                                                 .fill(BadgeTone::Gold.fill())
                                                 .stroke(Stroke::new(1.0, BadgeTone::Gold.border()))
@@ -1435,7 +1435,7 @@ impl ModsView {
                                             egui::Button::new(
                                                 RichText::new(lbl)
                                                     .font(theme::font_semibold(10.5))
-                                                    .color(theme::ACCENT_GOLD),
+                                                    .color(theme::accent_gold()),
                                             )
                                             .fill(BadgeTone::Gold.fill())
                                             .stroke(Stroke::new(1.0, BadgeTone::Gold.border()))
@@ -1475,7 +1475,7 @@ impl ModsView {
                                     format_bytes(item.total_bytes)
                                 ))
                                 .font(theme::font_mono(11.0))
-                                .color(theme::TEXT_MUTED),
+                                .color(theme::text_muted()),
                             );
                             if !item.record.config_files.is_empty() {
                                 ui.label(
@@ -1484,15 +1484,15 @@ impl ModsView {
                                         item.record.config_files.len()
                                     ))
                                     .font(theme::font_body(11.5))
-                                    .color(theme::TEXT_SECONDARY),
+                                    .color(theme::text_secondary()),
                                 );
                             }
                             if let Some(ref sum) = rt.summary {
                                 if !sum.is_empty() {
                                     let col = match rt.status {
-                                        RuntimeStatusKind::Failed => theme::ACCENT_CRIMSON,
-                                        RuntimeStatusKind::Warning => theme::ACCENT_GOLD,
-                                        _ => theme::TEXT_SECONDARY,
+                                        RuntimeStatusKind::Failed => theme::accent_crimson(),
+                                        RuntimeStatusKind::Warning => theme::accent_gold(),
+                                        _ => theme::text_secondary(),
                                     };
                                     ui.label(RichText::new(sum).font(theme::font_body(11.5)).color(col));
                                 }
@@ -1520,7 +1520,7 @@ impl ModsView {
                                 egui::Button::new(
                                     RichText::new("Uninstall")
                                         .font(theme::font_semibold(11.5))
-                                        .color(theme::ACCENT_CRIMSON),
+                                        .color(theme::accent_crimson()),
                                 )
                                 .fill(BadgeTone::Crimson.fill())
                                 .stroke(Stroke::new(1.0, BadgeTone::Crimson.border()))
@@ -1668,8 +1668,8 @@ impl ModsView {
                     .or(item.online_update.as_ref());
 
                 Frame::new()
-                    .fill(theme::BG_SURFACE_2)
-                    .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                    .fill(theme::bg_surface_2())
+                    .stroke(Stroke::new(1.0, theme::border_subtle()))
                     .corner_radius(CornerRadius::same(8))
                     .inner_margin(Margin::symmetric(10, 7))
                     .show(ui, |ui| {
@@ -1679,12 +1679,12 @@ impl ModsView {
                                     ui.label(
                                         RichText::new("Update Source:")
                                             .font(theme::font_semibold(11.5))
-                                            .color(theme::TEXT_MUTED),
+                                            .color(theme::text_muted()),
                                     );
                                     ui.label(
                                         RichText::new(&eff_src.display_label)
                                             .font(theme::font_mono(11.5))
-                                            .color(theme::TEXT_PRIMARY),
+                                            .color(theme::text_primary()),
                                     );
                                     if eff_src.is_custom {
                                         widgets::pill_badge(ui, "Custom", BadgeTone::Pink);
@@ -1697,10 +1697,10 @@ impl ModsView {
                                 if let Some(ou) = online_upd {
                                     if let Some(ref sum) = ou.summary {
                                         let col = match ou.status {
-                                            UpdateCheckStatus::UpdateAvailable => theme::ACCENT_GOLD,
-                                            UpdateCheckStatus::UpToDate => theme::ACCENT_MINT,
-                                            UpdateCheckStatus::Error => theme::ACCENT_CRIMSON,
-                                            _ => theme::TEXT_SECONDARY,
+                                            UpdateCheckStatus::UpdateAvailable => theme::accent_gold(),
+                                            UpdateCheckStatus::UpToDate => theme::accent_mint(),
+                                            UpdateCheckStatus::Error => theme::accent_crimson(),
+                                            _ => theme::text_secondary(),
                                         };
                                         ui.label(
                                             RichText::new(format!(
@@ -1715,7 +1715,7 @@ impl ModsView {
                                     ui.label(
                                         RichText::new("Online update checks are currently OFF in the Mod Manager toolbar.")
                                             .font(theme::font_body(11.0))
-                                            .color(theme::TEXT_MUTED),
+                                            .color(theme::text_muted()),
                                     );
                                 }
                             });
@@ -1744,9 +1744,9 @@ impl ModsView {
                                                 RichText::new("Download Update")
                                                     .font(theme::font_semibold(11.5))
                                                     .color(if !state.is_game_running() && !mod_dl_busy {
-                                                        theme::ACCENT_PINK
+                                                        theme::accent_pink()
                                                     } else {
-                                                        theme::TEXT_MUTED
+                                                        theme::text_muted()
                                                     }),
                                             )
                                             .fill(BadgeTone::Pink.fill())
@@ -1782,13 +1782,13 @@ impl ModsView {
                                             RichText::new("Check Now")
                                                 .font(theme::font_semibold(11.5))
                                                 .color(if can_single_check {
-                                                    theme::ACCENT_TEAL
+                                                    theme::accent_teal()
                                                 } else {
-                                                    theme::TEXT_MUTED
+                                                    theme::text_muted()
                                                 }),
                                         )
-                                        .fill(theme::BG_SURFACE_1)
-                                        .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                                        .fill(theme::bg_surface_1())
+                                        .stroke(Stroke::new(1.0, theme::border_subtle()))
                                         .corner_radius(CornerRadius::same(7)),
                                     )
                                     .clicked()
@@ -1853,7 +1853,7 @@ impl ModsView {
                             ui.label(
                                 RichText::new("Requires:")
                                     .font(theme::font_body(11.5))
-                                    .color(theme::TEXT_MUTED),
+                                    .color(theme::text_muted()),
                             );
                             for d in deps {
                                 widgets::pill_badge(ui, d, BadgeTone::Violet);
@@ -1864,7 +1864,7 @@ impl ModsView {
                             ui.label(
                                 RichText::new("Required by:")
                                     .font(theme::font_body(11.5))
-                                    .color(theme::TEXT_MUTED),
+                                    .color(theme::text_muted()),
                             );
                             for d in dependents {
                                 widgets::pill_badge(ui, d, BadgeTone::Pink);
@@ -1878,7 +1878,7 @@ impl ModsView {
                     ui.label(
                         RichText::new("Runtime Health Log Snippets")
                             .font(theme::font_semibold(12.5))
-                            .color(theme::TEXT_PRIMARY),
+                            .color(theme::text_primary()),
                     );
                     if let Some(src) = rt
                         .log_source
@@ -1897,8 +1897,8 @@ impl ModsView {
                 ui.add_space(4.0);
 
                 Frame::new()
-                    .fill(theme::BG_INPUT)
-                    .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                    .fill(theme::bg_input())
+                    .stroke(Stroke::new(1.0, theme::border_subtle()))
                     .corner_radius(CornerRadius::same(8))
                     .inner_margin(Margin::same(8))
                     .show(ui, |ui| {
@@ -1913,14 +1913,14 @@ impl ModsView {
                                             "No recent runtime log snippets recorded for this mod yet.",
                                         )
                                         .font(theme::font_mono(11.5))
-                                        .color(theme::TEXT_MUTED),
+                                        .color(theme::text_muted()),
                                     );
                                 } else {
                                     for line in rt.last_log_lines.iter().take(40) {
                                         let job = ansi::ansi_line_to_layout_job(
                                             line,
                                             11.5,
-                                            theme::TEXT_SECONDARY,
+                                            theme::text_secondary(),
                                         );
                                         ui.label(job);
                                     }
@@ -1951,7 +1951,7 @@ impl ModsView {
                     ui.label(
                         RichText::new(&guide.summary)
                             .font(theme::font_body(12.5))
-                            .color(theme::TEXT_SECONDARY),
+                            .color(theme::text_secondary()),
                     );
 
                     // In-Game Hotkeys with Crisp Keycaps
@@ -1960,12 +1960,12 @@ impl ModsView {
                         ui.label(
                             RichText::new("In-Game Hotkeys & Controls")
                                 .font(theme::font_semibold(12.5))
-                                .color(theme::TEXT_PRIMARY),
+                                .color(theme::text_primary()),
                         );
                         ui.add_space(4.0);
                         Frame::new()
-                            .fill(theme::BG_SURFACE_2)
-                            .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                            .fill(theme::bg_surface_2())
+                            .stroke(Stroke::new(1.0, theme::border_subtle()))
                             .corner_radius(CornerRadius::same(8))
                             .inner_margin(Margin::symmetric(10, 8))
                             .show(ui, |ui| {
@@ -1980,7 +1980,7 @@ impl ModsView {
                                         ui.label(
                                             RichText::new(&hk.action)
                                                 .font(theme::font_body(12.0))
-                                                .color(theme::TEXT_PRIMARY),
+                                                .color(theme::text_primary()),
                                         );
                                         if let Some(ref ctx_lbl) = hk.context {
                                             widgets::pill_badge(ui, ctx_lbl, BadgeTone::Neutral);
@@ -1996,12 +1996,12 @@ impl ModsView {
                         ui.label(
                             RichText::new("Step-by-Step Usage")
                                 .font(theme::font_semibold(12.5))
-                                .color(theme::TEXT_PRIMARY),
+                                .color(theme::text_primary()),
                         );
                         ui.add_space(4.0);
                         Frame::new()
-                            .fill(theme::BG_INPUT)
-                            .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                            .fill(theme::bg_input())
+                            .stroke(Stroke::new(1.0, theme::border_subtle()))
                             .corner_radius(CornerRadius::same(8))
                             .inner_margin(Margin::symmetric(10, 8))
                             .show(ui, |ui| {
@@ -2016,7 +2016,7 @@ impl ModsView {
                                         ui.label(
                                             RichText::new(step)
                                                 .font(theme::font_body(12.0))
-                                                .color(theme::TEXT_PRIMARY),
+                                                .color(theme::text_primary()),
                                         );
                                     });
                                     if idx + 1 < guide.steps.len() {
@@ -2034,7 +2034,7 @@ impl ModsView {
                                 ui.label(
                                     RichText::new("Prerequisites:")
                                         .font(theme::font_semibold(11.5))
-                                        .color(theme::TEXT_MUTED),
+                                        .color(theme::text_muted()),
                                 );
                                 for p in &guide.prerequisites {
                                     widgets::pill_badge(ui, p, BadgeTone::Violet);
@@ -2047,12 +2047,12 @@ impl ModsView {
                                 ui.label(
                                     RichText::new("Config:")
                                         .font(theme::font_semibold(11.5))
-                                        .color(theme::TEXT_MUTED),
+                                        .color(theme::text_muted()),
                                 );
                                 ui.label(
                                     RichText::new(ch)
                                         .font(theme::font_mono(11.5))
-                                        .color(theme::ACCENT_TEAL),
+                                        .color(theme::accent_teal()),
                                 );
                                 if !item.record.config_files.is_empty()
                                     && widgets::ghost_button(ui, "Open Config Editor").clicked()
@@ -2074,13 +2074,13 @@ impl ModsView {
                         ui.label(
                             RichText::new("Tips & Notes")
                                 .font(theme::font_semibold(12.0))
-                                .color(theme::ACCENT_GOLD),
+                                .color(theme::accent_gold()),
                         );
                         for tip in &guide.tips {
                             ui.label(
                                 RichText::new(format!("- {tip}"))
                                     .font(theme::font_body(11.5))
-                                    .color(theme::TEXT_SECONDARY),
+                                    .color(theme::text_secondary()),
                             );
                         }
                     }
@@ -2092,7 +2092,7 @@ impl ModsView {
                             ui.label(
                                 RichText::new("Installed Docs & Auto-Extracted Notes")
                                     .font(theme::font_semibold(12.0))
-                                    .color(theme::TEXT_PRIMARY),
+                                    .color(theme::text_primary()),
                             );
                             for doc in &guide.doc_files {
                                 if widgets::secondary_button(
@@ -2112,8 +2112,8 @@ impl ModsView {
                         if !guide.extracted_notes.is_empty() {
                             ui.add_space(4.0);
                             Frame::new()
-                                .fill(theme::BG_INPUT)
-                                .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                                .fill(theme::bg_input())
+                                .stroke(Stroke::new(1.0, theme::border_subtle()))
                                 .corner_radius(CornerRadius::same(7))
                                 .inner_margin(Margin::symmetric(9, 6))
                                 .show(ui, |ui| {
@@ -2122,7 +2122,7 @@ impl ModsView {
                                         ui.label(
                                             RichText::new(format!("> {note}"))
                                                 .font(theme::font_mono(11.0))
-                                                .color(theme::TEXT_SECONDARY),
+                                                .color(theme::text_secondary()),
                                         );
                                     }
                                 });
@@ -2141,12 +2141,12 @@ impl ModsView {
                         ui.label(
                             RichText::new("No manifest files recorded.")
                                 .font(theme::font_body(12.0))
-                                .color(theme::TEXT_MUTED),
+                                .color(theme::text_muted()),
                         );
                     } else {
                         Frame::new()
-                            .fill(theme::BG_INPUT)
-                            .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                            .fill(theme::bg_input())
+                            .stroke(Stroke::new(1.0, theme::border_subtle()))
                             .corner_radius(CornerRadius::same(8))
                             .inner_margin(Margin::same(8))
                             .show(ui, |ui| {
@@ -2192,7 +2192,7 @@ impl ModsView {
                                                 ui.label(
                                                     RichText::new(&path_text)
                                                         .font(theme::font_mono(11.5))
-                                                        .color(theme::TEXT_PRIMARY),
+                                                        .color(theme::text_primary()),
                                                 );
                                                 ui.with_layout(
                                                     egui::Layout::right_to_left(egui::Align::Center),
@@ -2210,7 +2210,7 @@ impl ModsView {
                                                         ui.label(
                                                             RichText::new(format_bytes(f.size_bytes))
                                                                 .font(theme::font_mono(11.0))
-                                                                .color(theme::TEXT_MUTED),
+                                                                .color(theme::text_muted()),
                                                         );
                                                         widgets::pill_badge(ui, i_lbl, i_tone);
                                                         widgets::pill_badge(ui, t_lbl, t_tone);
@@ -2422,19 +2422,19 @@ impl ModsView {
                     ui.label(
                         RichText::new("Use the external installer (ws-setup) to manage or remove files inside your game folder.")
                             .font(theme::font_body(12.5))
-                            .color(theme::TEXT_SECONDARY),
+                            .color(theme::text_secondary()),
                     );
                     ui.add_space(6.0);
                     ui.label(
                         RichText::new(format!("External manifest: {}", info.manifest_path))
                             .font(theme::font_mono(11.5))
-                            .color(theme::TEXT_MUTED),
+                            .color(theme::text_muted()),
                     );
                     if !info.backup_path.is_empty() {
                         ui.label(
                             RichText::new(format!("Recorded backup: {}", info.backup_path))
                                 .font(theme::font_mono(11.5))
-                                .color(theme::TEXT_MUTED),
+                                .color(theme::text_muted()),
                         );
                     }
                     ui.add_space(14.0);
@@ -2487,7 +2487,7 @@ impl ModsView {
                             "Also delete user-edited config files and persistent .data/ state (not recommended)",
                         )
                         .font(theme::font_body(12.0))
-                        .color(theme::TEXT_SECONDARY),
+                        .color(theme::text_secondary()),
                     );
                     ui.add_space(14.0);
                     ui.horizontal(|ui| {
@@ -2561,22 +2561,22 @@ impl ModsView {
                                 RichText::new(&c.label)
                                     .font(theme::font_semibold(12.0))
                                     .color(if active {
-                                        theme::TEXT_PRIMARY
+                                        theme::text_primary()
                                     } else {
-                                        theme::TEXT_SECONDARY
+                                        theme::text_secondary()
                                     }),
                             )
                             .fill(if active {
                                 BadgeTone::Pink.fill()
                             } else {
-                                theme::BG_SURFACE_2
+                                theme::bg_surface_2()
                             })
                             .stroke(Stroke::new(
                                 1.0,
                                 if active {
                                     BadgeTone::Pink.border()
                                 } else {
-                                    theme::BORDER_SUBTLE
+                                    theme::border_subtle()
                                 },
                             ))
                             .corner_radius(CornerRadius::same(12));
@@ -2601,7 +2601,7 @@ impl ModsView {
                     ui.label(
                         RichText::new(&ed.selected_path)
                             .font(theme::font_mono(11.5))
-                            .color(theme::TEXT_MUTED),
+                            .color(theme::text_muted()),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         widgets::segmented_control(
@@ -2656,12 +2656,12 @@ impl ModsView {
                                         ui.label(
                                             RichText::new("Game Running - Live-Reload Opt-In")
                                                 .font(theme::font_semibold(12.5))
-                                                .color(theme::ACCENT_GOLD),
+                                                .color(theme::accent_gold()),
                                         );
                                         ui.label(
                                             RichText::new("Locked by default while larp.exe runs. Unlock only to hot-reload eligible keys live.")
                                                 .font(theme::font_body(11.5))
-                                                .color(theme::TEXT_SECONDARY),
+                                                .color(theme::text_secondary()),
                                         );
                                     });
                                     ui.with_layout(
@@ -2718,7 +2718,7 @@ impl ModsView {
                                                     ui.label(
                                                         RichText::new(format!("[{sec}]"))
                                                             .font(theme::font_mono(11.5))
-                                                            .color(theme::ACCENT_TEAL),
+                                                            .color(theme::accent_teal()),
                                                     );
                                                 }
                                                 last_sec = f.section.clone();
@@ -2737,13 +2737,13 @@ impl ModsView {
                                                 locked || ed.saving || (running && !f.hot_reload);
 
                                             Frame::new()
-                                                .fill(theme::BG_SURFACE_2)
+                                                .fill(theme::bg_surface_2())
                                                 .stroke(Stroke::new(
                                                     1.0,
                                                     if modified {
-                                                        theme::ACCENT_TEAL
+                                                        theme::accent_teal()
                                                     } else {
-                                                        theme::BORDER_SUBTLE
+                                                        theme::border_subtle()
                                                     },
                                                 ))
                                                 .corner_radius(CornerRadius::same(7))
@@ -2759,13 +2759,13 @@ impl ModsView {
                                                                         &f.key
                                                                     })
                                                                     .font(theme::font_semibold(12.0))
-                                                                    .color(theme::TEXT_PRIMARY),
+                                                                    .color(theme::text_primary()),
                                                                 );
                                                                 if !f.label.is_empty() && f.label != f.key {
                                                                     ui.label(
                                                                         RichText::new(&f.key)
                                                                             .font(theme::font_mono(10.5))
-                                                                            .color(theme::TEXT_MUTED),
+                                                                            .color(theme::text_muted()),
                                                                     );
                                                                 }
                                                                 if running && !f.hot_reload {
@@ -2780,7 +2780,7 @@ impl ModsView {
                                                                 ui.label(
                                                                     RichText::new(&f.description)
                                                                         .font(theme::font_body(11.0))
-                                                                        .color(theme::TEXT_MUTED),
+                                                                        .color(theme::text_muted()),
                                                                 );
                                                             }
                                                         });
@@ -2882,18 +2882,18 @@ impl ModsView {
                                         );
                                     } else {
                                         Frame::new()
-                                            .fill(theme::BG_INPUT)
-                                            .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                                            .fill(theme::bg_input())
+                                            .stroke(Stroke::new(1.0, theme::border_subtle()))
                                             .corner_radius(CornerRadius::same(8))
                                             .inner_margin(Margin::same(10))
                                             .show(ui, |ui| {
                                                 for line in &diff_lines {
                                                     let col = if line.starts_with('+') {
-                                                        theme::ACCENT_MINT
+                                                        theme::accent_mint()
                                                     } else if line.starts_with('-') {
-                                                        theme::ACCENT_CRIMSON
+                                                        theme::accent_crimson()
                                                     } else {
-                                                        theme::TEXT_SECONDARY
+                                                        theme::text_secondary()
                                                     };
                                                     ui.label(
                                                         RichText::new(line)
@@ -3068,7 +3068,7 @@ impl ModsView {
                             ui.label(
                                 RichText::new("bin\\vise.ini Quick Health")
                                     .font(theme::font_semibold(12.5))
-                                    .color(theme::TEXT_PRIMARY),
+                                    .color(theme::text_primary()),
                             );
                             widgets::pill_badge(
                                 ui,
@@ -3126,8 +3126,8 @@ impl ModsView {
 
                     let list_h = (h - 330.0).max(160.0);
                     Frame::new()
-                        .fill(theme::BG_INPUT)
-                        .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                        .fill(theme::bg_input())
+                        .stroke(Stroke::new(1.0, theme::border_subtle()))
                         .corner_radius(CornerRadius::same(8))
                         .inner_margin(Margin::same(8))
                         .show(ui, |ui| {
@@ -3152,7 +3152,7 @@ impl ModsView {
                                                         .unwrap_or(e.rel_path.as_str()),
                                                 )
                                                 .font(theme::font_mono(11.5))
-                                                .color(theme::TEXT_PRIMARY),
+                                                .color(theme::text_primary()),
                                             );
                                             ui.with_layout(
                                                 egui::Layout::right_to_left(egui::Align::Center),
@@ -3250,7 +3250,7 @@ impl ModsView {
                                                 ui.label(
                                                     RichText::new(&tx.mod_name)
                                                         .font(theme::font_semibold(13.0))
-                                                        .color(theme::TEXT_PRIMARY),
+                                                        .color(theme::text_primary()),
                                                 );
                                                 widgets::pill_badge(
                                                     ui,
@@ -3278,7 +3278,7 @@ impl ModsView {
                                                     tx.removed_files.len()
                                                 ))
                                                 .font(theme::font_mono(11.0))
-                                                .color(theme::TEXT_MUTED),
+                                                .color(theme::text_muted()),
                                             );
                                         });
                                         ui.with_layout(
@@ -3291,7 +3291,7 @@ impl ModsView {
                                                         egui::Button::new(
                                                             RichText::new("Rollback")
                                                                 .font(theme::font_semibold(12.0))
-                                                                .color(theme::ACCENT_GOLD),
+                                                                .color(theme::accent_gold()),
                                                         )
                                                         .fill(BadgeTone::Gold.fill())
                                                         .stroke(Stroke::new(
@@ -3392,7 +3392,7 @@ impl ModsView {
                                     ui.label(
                                         RichText::new(&guide.subtitle)
                                             .font(theme::font_body(12.5))
-                                            .color(theme::TEXT_SECONDARY),
+                                            .color(theme::text_secondary()),
                                     );
                                     ui.add_space(8.0);
                                     for sec in &guide.sections {
@@ -3402,7 +3402,7 @@ impl ModsView {
                                                 ui.label(
                                                     RichText::new(&sec.title)
                                                         .font(theme::font_semibold(13.5))
-                                                        .color(theme::TEXT_PRIMARY),
+                                                        .color(theme::text_primary()),
                                                 );
                                                 ui.with_layout(
                                                     egui::Layout::right_to_left(egui::Align::Center),
@@ -3419,14 +3419,14 @@ impl ModsView {
                                             ui.label(
                                                 RichText::new(&sec.summary)
                                                     .font(theme::font_body(12.0))
-                                                    .color(theme::TEXT_SECONDARY),
+                                                    .color(theme::text_secondary()),
                                             );
                                             ui.add_space(4.0);
                                             for b in &sec.bullets {
                                                 ui.label(
                                                     RichText::new(format!("- {b}"))
                                                         .font(theme::font_body(11.5))
-                                                        .color(theme::TEXT_PRIMARY),
+                                                        .color(theme::text_primary()),
                                                 );
                                             }
                                         });
@@ -3469,8 +3469,8 @@ impl ModsView {
                                         }
                                         shown += 1;
                                         Frame::new()
-                                            .fill(theme::BG_SURFACE_2)
-                                            .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                                            .fill(theme::bg_surface_2())
+                                            .stroke(Stroke::new(1.0, theme::border_subtle()))
                                             .corner_radius(CornerRadius::same(7))
                                             .inner_margin(Margin::symmetric(10, 7))
                                             .show(ui, |ui| {
@@ -3482,7 +3482,7 @@ impl ModsView {
                                                             ui.label(
                                                                 RichText::new(&row.mod_name)
                                                                     .font(theme::font_semibold(12.0))
-                                                                    .color(theme::TEXT_PRIMARY),
+                                                                    .color(theme::text_primary()),
                                                             );
                                                             if !row.enabled {
                                                                 widgets::pill_badge(
@@ -3495,7 +3495,7 @@ impl ModsView {
                                                         ui.label(
                                                             RichText::new(&row.action)
                                                                 .font(theme::font_body(11.5))
-                                                                .color(theme::TEXT_SECONDARY),
+                                                                .color(theme::text_secondary()),
                                                         );
                                                     });
                                                     ui.with_layout(
@@ -3534,7 +3534,7 @@ impl ModsView {
                     ui.label(
                         RichText::new("Tip: Click 'How to Use' on any mod card for full steps, hotkeys & installed README files.")
                             .font(theme::font_body(11.0))
-                            .color(theme::TEXT_MUTED),
+                            .color(theme::text_muted()),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if widgets::accent_button(ui, "Close", BadgeTone::Pink).clicked() {
@@ -3580,7 +3580,7 @@ impl ModsView {
                 ui.label(
                     RichText::new("Choose where the Online Update Checker looks for new releases of this mod (strictly HTTPS, persisted in .launcher\\mods-registry.json).")
                         .font(theme::font_body(12.0))
-                        .color(theme::TEXT_SECONDARY),
+                        .color(theme::text_secondary()),
                 );
                 ui.add_space(8.0);
 
@@ -3619,7 +3619,7 @@ impl ModsView {
                         ui.label(
                             RichText::new("GitHub Repository (`owner/repo` or full GitHub URL)")
                                 .font(theme::font_semibold(12.0))
-                                .color(theme::TEXT_PRIMARY),
+                                .color(theme::text_primary()),
                         );
                         ui.add_space(3.0);
                         ui.add_enabled(
@@ -3636,7 +3636,7 @@ impl ModsView {
                                 &mut modal.include_prereleases,
                                 RichText::new("Include pre-releases (alpha / beta / rc tags)")
                                     .font(theme::font_body(12.0))
-                                    .color(theme::TEXT_SECONDARY),
+                                    .color(theme::text_secondary()),
                             ),
                         );
                     }
@@ -3644,7 +3644,7 @@ impl ModsView {
                         ui.label(
                             RichText::new("Forgejo / Gitea Server Base (HTTPS)")
                                 .font(theme::font_semibold(12.0))
-                                .color(theme::TEXT_PRIMARY),
+                                .color(theme::text_primary()),
                         );
                         ui.add_enabled(
                             !modal.saving,
@@ -3657,7 +3657,7 @@ impl ModsView {
                         ui.label(
                             RichText::new("Repository (`owner/repo`)")
                                 .font(theme::font_semibold(12.0))
-                                .color(theme::TEXT_PRIMARY),
+                                .color(theme::text_primary()),
                         );
                         ui.add_enabled(
                             !modal.saving,
@@ -3673,7 +3673,7 @@ impl ModsView {
                                 &mut modal.include_prereleases,
                                 RichText::new("Include pre-releases")
                                     .font(theme::font_body(12.0))
-                                    .color(theme::TEXT_SECONDARY),
+                                    .color(theme::text_secondary()),
                             ),
                         );
                     }
@@ -3681,7 +3681,7 @@ impl ModsView {
                         ui.label(
                             RichText::new("Custom HTTPS JSON Manifest URL")
                                 .font(theme::font_semibold(12.0))
-                                .color(theme::TEXT_PRIMARY),
+                                .color(theme::text_primary()),
                         );
                         ui.add_space(3.0);
                         ui.add_enabled(
@@ -3695,7 +3695,7 @@ impl ModsView {
                         ui.label(
                             RichText::new("Expected JSON keys: {\"version\": \"1.2.0\", \"url\": \"https://...\", \"notes\": \"...\"}")
                                 .font(theme::font_mono(10.5))
-                                .color(theme::TEXT_MUTED),
+                                .color(theme::text_muted()),
                         );
                     }
                     UpdateSourceKindChoice::Disabled => {
@@ -4473,7 +4473,7 @@ impl LauncherView for ModsView {
                         egui::Button::new(
                             RichText::new("Rescan Disk")
                                 .font(theme::font_body(12.5))
-                                .color(theme::TEXT_SECONDARY),
+                                .color(theme::text_secondary()),
                         )
                         .fill(Color32::TRANSPARENT),
                     )
@@ -4552,7 +4552,7 @@ impl LauncherView for ModsView {
         if let Some(prog) = self.active_mod_download.clone() {
             let mut want_cancel = false;
             Frame::new()
-                .fill(theme::BG_SURFACE_2)
+                .fill(theme::bg_surface_2())
                 .stroke(Stroke::new(1.1, BadgeTone::Teal.border()))
                 .corner_radius(CornerRadius::same(theme::RADIUS_MD))
                 .inner_margin(Margin::symmetric(14, 9))
@@ -4570,7 +4570,7 @@ impl LauncherView for ModsView {
                         ui.label(
                             RichText::new(&prog.label)
                                 .font(theme::font_semibold(12.2))
-                                .color(theme::TEXT_PRIMARY),
+                                .color(theme::text_primary()),
                         );
                         if prog.active_threads > 0 {
                             widgets::pill_badge(
@@ -4600,7 +4600,7 @@ impl LauncherView for ModsView {
                             ui.label(
                                 RichText::new(sz)
                                     .font(theme::font_mono(11.0))
-                                    .color(theme::TEXT_SECONDARY),
+                                    .color(theme::text_secondary()),
                             );
                         });
                     });
@@ -4609,11 +4609,11 @@ impl LauncherView for ModsView {
                     let (rect, _) =
                         ui.allocate_exact_size(Vec2::new(ui.available_width(), 5.0), Sense::hover());
                     ui.painter()
-                        .rect_filled(rect, CornerRadius::same(3), theme::BG_SURFACE_3);
+                        .rect_filled(rect, CornerRadius::same(3), theme::bg_surface_3());
                     ui.painter().rect_filled(
                         Rect::from_min_size(rect.min, Vec2::new((rect.width() * frac).max(3.0), rect.height())),
                         CornerRadius::same(3),
-                        theme::ACCENT_TEAL,
+                        theme::accent_teal(),
                     );
                 });
             if want_cancel {
@@ -4705,8 +4705,8 @@ fn paint_backdrop(ctx: &egui::Context, id_str: &str) {
 
 fn modal_window_frame(_ctx: &egui::Context) -> Frame {
     Frame::new()
-        .fill(theme::BG_SURFACE_1)
-        .stroke(Stroke::new(1.0, theme::BORDER_STRONG))
+        .fill(theme::bg_surface_1())
+        .stroke(Stroke::new(1.0, theme::border_strong()))
         .corner_radius(CornerRadius::same(theme::RADIUS_LG))
         .inner_margin(Margin::same(16))
         .shadow(egui::Shadow {
@@ -4733,13 +4733,13 @@ fn stat_tile(
         ui.label(
             RichText::new(label)
                 .font(theme::font_semibold(10.0))
-                .color(theme::TEXT_MUTED),
+                .color(theme::text_muted()),
         );
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new(value)
                     .font(theme::font_display(18.5))
-                    .color(theme::TEXT_PRIMARY),
+                    .color(theme::text_primary()),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 widgets::pill_badge(ui, pill, pill_tone);
@@ -4748,7 +4748,7 @@ fn stat_tile(
         if let Some((frac, col)) = progress {
             let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 5.0), Sense::hover());
             ui.painter()
-                .rect_filled(rect, CornerRadius::same(3), theme::BG_SURFACE_3);
+                .rect_filled(rect, CornerRadius::same(3), theme::bg_surface_3());
             let fill_w = (rect.width() * frac.clamp(0.0, 1.0)).max(2.0);
             let fill_rect = Rect::from_min_size(rect.min, Vec2::new(fill_w, rect.height()));
             ui.painter()
@@ -4757,15 +4757,15 @@ fn stat_tile(
         ui.label(
             RichText::new(sub)
                 .font(theme::font_mono(10.5))
-                .color(theme::TEXT_MUTED),
+                .color(theme::text_muted()),
         );
     });
 }
 
 fn detail_kv(ui: &mut Ui, key: &str, value: &str) {
     Frame::new()
-        .fill(theme::BG_SURFACE_2)
-        .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+        .fill(theme::bg_surface_2())
+        .stroke(Stroke::new(1.0, theme::border_subtle()))
         .corner_radius(CornerRadius::same(7))
         .inner_margin(Margin::symmetric(9, 7))
         .show(ui, |ui| {
@@ -4773,12 +4773,12 @@ fn detail_kv(ui: &mut Ui, key: &str, value: &str) {
             ui.label(
                 RichText::new(key)
                     .font(theme::font_semibold(10.0))
-                    .color(theme::TEXT_MUTED),
+                    .color(theme::text_muted()),
             );
             ui.label(
                 RichText::new(value)
                     .font(theme::font_mono(11.5))
-                    .color(theme::TEXT_PRIMARY),
+                    .color(theme::text_primary()),
             );
         });
 }
@@ -4877,19 +4877,19 @@ fn paint_keycap_combo(ui: &mut Ui, keys: &[String]) {
                 ui.label(
                     RichText::new("+")
                         .font(theme::font_semibold(10.5))
-                        .color(theme::TEXT_MUTED),
+                        .color(theme::text_muted()),
                 );
             }
             Frame::new()
-                .fill(theme::BG_SURFACE_3)
-                .stroke(Stroke::new(1.0, theme::with_alpha(theme::ACCENT_TEAL, 140)))
+                .fill(theme::bg_surface_3())
+                .stroke(Stroke::new(1.0, theme::with_alpha(theme::accent_teal(), 140)))
                 .corner_radius(CornerRadius::same(5))
                 .inner_margin(Margin::symmetric(6, 2))
                 .show(ui, |ui| {
                     ui.label(
                         RichText::new(key)
                             .font(theme::font_mono(11.0))
-                            .color(theme::TEXT_PRIMARY),
+                            .color(theme::text_primary()),
                     );
                 });
         }
