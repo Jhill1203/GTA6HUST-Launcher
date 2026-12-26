@@ -416,8 +416,11 @@ impl KeyCaptureModal {
             .interactable(true)
             .show(ctx, |ui| {
                 let (r, _resp) = ui.allocate_exact_size(screen.size(), Sense::click());
-                ui.painter()
-                    .rect_filled(r, CornerRadius::ZERO, Color32::from_black_alpha(196));
+                ui.painter().rect_filled(
+                    r,
+                    CornerRadius::ZERO,
+                    Color32::from_black_alpha(crate::native_ui::accessibility::modal_scrim_alpha()),
+                );
             });
 
         // 2. Centered Modal Card (`Order::Foreground`, no fade-in, solid opaque Vice-Noir card)

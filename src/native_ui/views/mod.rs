@@ -1,3 +1,4 @@
+pub mod accessibility_tab;
 pub mod controls;
 pub mod diagnostics;
 pub mod graphics;

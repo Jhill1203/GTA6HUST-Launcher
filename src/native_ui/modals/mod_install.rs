@@ -343,8 +343,11 @@ impl ModInstallModal {
             .fixed_pos(Pos2::ZERO)
             .show(ctx, |ui| {
                 let (rect, _) = ui.allocate_exact_size(screen.size(), Sense::click());
-                ui.painter()
-                    .rect_filled(rect, CornerRadius::ZERO, Color32::from_black_alpha(195));
+                ui.painter().rect_filled(
+                    rect,
+                    CornerRadius::ZERO,
+                    Color32::from_black_alpha(crate::native_ui::accessibility::modal_scrim_alpha()),
+                );
             });
 
         let modal_w = (screen.width() - 64.0).clamp(640.0, 820.0);

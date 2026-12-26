@@ -1698,6 +1698,14 @@ impl ControlsView {
 
                             let row_sz = Vec2::new(sidebar_inner_w, 32.0);
                             let (rect, resp) = ui.allocate_exact_size(row_sz, Sense::click());
+                            resp.widget_info(|| {
+                                egui::WidgetInfo::selected(
+                                    egui::Role::Tab,
+                                    true,
+                                    active,
+                                    cat.label(),
+                                )
+                            });
                             if resp.hovered() {
                                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                             }
@@ -2370,6 +2378,14 @@ impl ControlsView {
                                     let row_sz = Vec2::new(row_w, 30.0);
                                     let (rect, resp) =
                                         ui.allocate_exact_size(row_sz, Sense::click());
+                                    resp.widget_info(|| {
+                                        egui::WidgetInfo::selected(
+                                            egui::Role::Tab,
+                                            true,
+                                            active,
+                                            &sec.name,
+                                        )
+                                    });
                                     if resp.hovered() {
                                         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                                     }
@@ -3587,6 +3603,14 @@ impl ControlsView {
                                 Sense::hover()
                             };
                             let (rect, resp) = ui.allocate_exact_size(sz, sense);
+                            resp.widget_info(|| {
+                                egui::WidgetInfo::selected(
+                                    egui::Role::RadioButton,
+                                    editable,
+                                    selected,
+                                    format!("DualSense lightbar color {lbl}"),
+                                )
+                            });
                             if editable && resp.hovered() {
                                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                             }
@@ -5076,8 +5100,11 @@ impl ControlsView {
             .interactable(true)
             .show(ctx, |ui| {
                 let (r, _) = ui.allocate_exact_size(screen.size(), Sense::click());
-                ui.painter()
-                    .rect_filled(r, CornerRadius::ZERO, Color32::from_black_alpha(192));
+                ui.painter().rect_filled(
+                    r,
+                    CornerRadius::ZERO,
+                    Color32::from_black_alpha(crate::native_ui::accessibility::modal_scrim_alpha()),
+                );
             });
 
         Area::new(Id::unique("ctrl_switch_engine_dialog"))

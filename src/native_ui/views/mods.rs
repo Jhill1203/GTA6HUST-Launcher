@@ -1291,6 +1291,14 @@ impl ModsView {
             ui.horizontal(|ui| {
                 // Expand chevron button (pure vector triangle, zero tofu!)
                 let (chev_rect, chev_resp) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::click());
+                chev_resp.widget_info(|| {
+                    egui::WidgetInfo::selected(
+                        egui::Role::DisclosureTriangle,
+                        true,
+                        expanded,
+                        format!("Toggle details for {}", item.record.display_name),
+                    )
+                });
                 if ui.is_rect_visible(chev_rect) {
                     let bg = if chev_resp.hovered() {
                         theme::bg_surface_3()
@@ -1327,6 +1335,11 @@ impl ModsView {
                     };
                     ui.painter()
                         .add(egui::Shape::convex_polygon(pts, theme::text_secondary(), Stroke::NONE));
+                    crate::native_ui::accessibility::paint_focus_ring_if_focused(
+                        ui,
+                        &chev_resp,
+                        CornerRadius::same(6),
+                    );
                 }
                 if chev_resp.clicked() {
                     want_toggle_expand = true;
@@ -4698,8 +4711,11 @@ fn paint_backdrop(ctx: &egui::Context, id_str: &str) {
         .fixed_pos(Pos2::ZERO)
         .show(ctx, |ui| {
             let (rect, _) = ui.allocate_exact_size(screen.size(), Sense::click());
-            ui.painter()
-                .rect_filled(rect, CornerRadius::ZERO, Color32::from_black_alpha(195));
+            ui.painter().rect_filled(
+                rect,
+                CornerRadius::ZERO,
+                Color32::from_black_alpha(crate::native_ui::accessibility::modal_scrim_alpha()),
+            );
         });
 }
 

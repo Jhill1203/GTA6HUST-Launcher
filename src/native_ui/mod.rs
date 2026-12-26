@@ -114,13 +114,27 @@ impl LauncherApp {
         let screenshot_mode = screenshot_job.is_some();
         let screenshot_state = screenshot_job.as_ref().and_then(|j| j.state.clone());
 
-        let state = SharedAppState::new(
+        let mut state = SharedAppState::new(
             initial_route,
             rpc,
             app_ctx,
             screenshot_mode,
             screenshot_state,
         );
+        // Apply persisted Accessibility preferences immediately on frame 1 (zero unscaled flash)
+        if let Some(sc_state) = state.screenshot_state.as_deref() {
+            if sc_state == "accessibility_deuteranopia" {
+                state.prefs.accessibility.colorblind_mode =
+                    crate::core::prefs::ColorblindMode::Deuteranopia;
+                state.prefs.accessibility.semantic_symbols = true;
+                state.prefs.accessibility.strong_focus_rings = true;
+            } else if sc_state == "accessibility_high_contrast" {
+                state.prefs.accessibility.high_contrast = true;
+                state.prefs.accessibility.semantic_symbols = true;
+                state.prefs.accessibility.strong_focus_rings = true;
+            }
+        }
+        theme::apply_accessibility_prefs(&cc.egui_ctx, &state.prefs.accessibility);
         state.refresh_global_state();
 
         // Startup hooks (STRICTLY skipped in automated screenshot mode; zero network when auto-update OFF)
@@ -204,7 +218,13 @@ impl LauncherApp {
             Route::Graphics => self.graphics_view.on_leave(&mut self.state),
             Route::Controls => self.controls_view.on_leave(&mut self.state),
             Route::Mods => self.mods_view.on_leave(&mut self.state),
-            Route::Diagnostics => self.diagnostics_view.on_leave(&mut self.state),
+            Route::Saves => self.saves_view.on_leave(&mut self.state),
+            Route::PortWatch => self.portwatch_view.on_leave(&mut self.state),
+            Route::Diagnostics => {
+                self.diagnostics_view.on_leave(&mut self.state);
+                self.diagnostics_view
+                    .on_event("__route_leave", &Value::Null, &mut self.state);
+            }
             Route::Settings => self.settings_view.on_leave(&mut self.state),
         }
     }
@@ -376,13 +396,13 @@ impl LauncherApp {
                     if event == "theme_changed" {
                         self.apply_live_theme_to_host(ctx);
                     }
-                    self.handle_push_event(&event, &payload);
+                    self.handle_push_event(ctx, &event, &payload);
                 }
             }
         }
     }
 
-    fn handle_push_event(&mut self, event: &str, payload: &Value) {
+    fn handle_push_event(&mut self, ctx: &egui::Context, event: &str, payload: &Value) {
         match event {
             "game_state_changed" => {
                 if let Ok(snap) = serde_json::from_value::<GameStateSnapshot>(payload.clone()) {
@@ -537,6 +557,19 @@ impl LauncherApp {
             "discord_rpc_status" => {
                 self.state.discord_status = Some(payload.clone());
             }
+            "accessibility_changed" => {
+                if let Some(a_val) = payload.get("accessibility") {
+                    if let Ok(a11y) =
+                        serde_json::from_value::<crate::core::prefs::AccessibilityPrefs>(a_val.clone())
+                    {
+                        let norm = a11y.normalized();
+                        self.state.prefs.accessibility = norm.clone();
+                        theme::apply_accessibility_prefs(ctx, &norm);
+                        let hwnd = self.state.app_ctx.hwnd_raw.load(Ordering::Relaxed);
+                        window::apply_dark_vice_titlebar_hwnd(hwnd);
+                    }
+                }
+            }
             _ => {}
         }
 
@@ -554,9 +587,12 @@ impl LauncherApp {
         self.settings_view.on_event(event, payload, &mut self.state);
     }
 
-    fn drain_rpc_responses(&mut self) {
+    fn drain_rpc_responses(&mut self, ctx: &egui::Context) {
         let responses = self.state.rpc.drain_responses();
         for msg in responses {
+            if views::accessibility_tab::handle_accessibility_rpc(ctx, &msg, &mut self.state) {
+                continue;
+            }
             // Global state updates
             match msg.tag.as_str() {
                 "global:bootstrap" => {
@@ -567,7 +603,18 @@ impl LauncherApp {
                             }
                         }
                         if let Some(p_val) = val.get("prefs") {
-                            if let Ok(p) = serde_json::from_value::<LauncherPrefs>(p_val.clone()) {
+                            if let Ok(mut p) = serde_json::from_value::<LauncherPrefs>(p_val.clone()) {
+                                let preserve_qa_a11y = self
+                                    .state
+                                    .screenshot_state
+                                    .as_deref()
+                                    .is_some_and(|s| s.starts_with("accessibility_"));
+                                if preserve_qa_a11y {
+                                    p.accessibility = self.state.prefs.accessibility.clone();
+                                } else {
+                                    p.accessibility = p.accessibility.normalized();
+                                    theme::apply_accessibility_prefs(ctx, &p.accessibility);
+                                }
                                 self.state.prefs = p;
                             }
                         }
@@ -1053,23 +1100,9 @@ impl LauncherApp {
     fn process_pending_actions(&mut self, ctx: &egui::Context) {
         if let Some(next_route) = self.state.pending_route.take() {
             let prev_route = self.state.active_route;
-            self.trigger_view_leave(prev_route);
             self.state.active_route = next_route;
             if prev_route != next_route {
-                match prev_route {
-                    Route::Home => self.home_view.on_leave(&mut self.state),
-                    Route::Runners => self.runners_view.on_leave(&mut self.state),
-                    Route::Graphics => self.graphics_view.on_leave(&mut self.state),
-                    Route::Controls => self.controls_view.on_leave(&mut self.state),
-                    Route::Mods => self.mods_view.on_leave(&mut self.state),
-                    Route::Saves => self.saves_view.on_leave(&mut self.state),
-                    Route::PortWatch => self.portwatch_view.on_leave(&mut self.state),
-                    Route::Diagnostics => {
-                        self.diagnostics_view.on_leave(&mut self.state);
-                        self.diagnostics_view
-                            .on_event("__route_leave", &Value::Null, &mut self.state);
-                    }
-                }
+                self.trigger_view_leave(prev_route);
             }
             self.trigger_view_enter(next_route);
             self.sync_discord_presence();
@@ -1143,12 +1176,16 @@ impl LauncherApp {
                 .interactable(false)
                 .show(ctx, |ui| {
                     let painter = ui.painter();
-                    painter.rect_filled(screen, CornerRadius::ZERO, Color32::from_black_alpha(175));
+                    painter.rect_filled(
+                        screen,
+                        CornerRadius::ZERO,
+                        Color32::from_black_alpha(accessibility::modal_scrim_alpha()),
+                    );
                     let box_rect = screen.shrink(36.0);
                     painter.rect_filled(
                         box_rect,
                         CornerRadius::same(16),
-                        theme::with_alpha(theme::bg_surface_1(), 235),
+                        theme::with_alpha(theme::bg_surface_1(), 240),
                     );
                     painter.rect_stroke(
                         box_rect,
@@ -1175,13 +1212,17 @@ impl LauncherApp {
     }
 
     fn render_left_rail(&mut self, ui: &mut egui::Ui) {
+        let rail_w = accessibility::effective_rail_width(self.state.prefs.accessibility.ui_scale);
         Panel::left("vice_left_rail")
             .resizable(false)
-            .exact_size(theme::RAIL_WIDTH)
+            .exact_size(rail_w)
             .frame(
                 Frame::new()
                     .fill(theme::bg_rail())
-                    .stroke(Stroke::new(1.0, theme::border_subtle()))
+                    .stroke(Stroke::new(
+                        accessibility::border_stroke_width(),
+                        theme::border_subtle(),
+                    ))
                     .inner_margin(Margin::symmetric(12, 14)),
             )
             .show(ui, |ui| {
@@ -1262,7 +1303,10 @@ impl LauncherApp {
                 // Console Tier + Active Runner quick pill
                 Frame::new()
                     .fill(theme::bg_surface_1())
-                    .stroke(Stroke::new(1.0, theme::border_subtle()))
+                    .stroke(Stroke::new(
+                        accessibility::border_stroke_width(),
+                        theme::border_subtle(),
+                    ))
                     .corner_radius(CornerRadius::same(8))
                     .inner_margin(Margin::symmetric(10, 7))
                     .show(ui, |ui| {
@@ -1298,11 +1342,16 @@ impl LauncherApp {
                 );
                 ui.add_space(4.0);
 
-                // 6 Navigation items with active 3px sunset bar + live count/warn/dirty pills
+                // 6 Navigation items with active 3px sunset bar, AccessKit Role::Tab, and live badges
+                let nav_row_h = if accessibility::is_relaxed_spacing_enabled() {
+                    44.0
+                } else {
+                    38.0
+                };
                 for &route in Route::ALL {
                     let active = self.state.active_route == route;
                     let is_dirty = self.state.dirty_drafts.contains_key(&route);
-                    let row_size = Vec2::new(ui.available_width(), 38.0);
+                    let row_size = Vec2::new(ui.available_width(), nav_row_h);
                     let (rect, resp) = ui.allocate_exact_size(row_size, egui::Sense::click());
                     if resp.hovered() {
                         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -1311,9 +1360,92 @@ impl LauncherApp {
                         self.state.navigate(route);
                     }
 
+                    // Right-aligned badge indicator + spoken AccessKit suffix
+                    let badge_info: Option<(String, Color32, String)> = if is_dirty {
+                        Some((
+                            "●".to_string(),
+                            theme::accent_gold(),
+                            "unsaved changes".to_string(),
+                        ))
+                    } else {
+                        match route {
+                            Route::Controls if self.state.nav_badges.controls_conflicts > 0 => {
+                                let n = self.state.nav_badges.controls_conflicts;
+                                Some((
+                                    n.to_string(),
+                                    theme::accent_crimson(),
+                                    format!("{n} conflicts"),
+                                ))
+                            }
+                            Route::Mods if self.state.nav_badges.mods_warnings > 0 => {
+                                let n = self.state.nav_badges.mods_warnings;
+                                Some((
+                                    n.to_string(),
+                                    theme::accent_gold(),
+                                    format!("{n} warnings"),
+                                ))
+                            }
+                            Route::Saves if self.state.nav_badges.saves_warning => Some((
+                                "!".to_string(),
+                                theme::accent_crimson(),
+                                "save folder warning".to_string(),
+                            )),
+                            Route::PortWatch if self.state.nav_badges.portwatch_updates > 0 => {
+                                let n = self.state.nav_badges.portwatch_updates;
+                                Some((
+                                    n.to_string(),
+                                    theme::accent_teal(),
+                                    format!("{n} updates"),
+                                ))
+                            }
+                            Route::Diagnostics if self.state.nav_badges.diag_alerts > 0 => {
+                                let n = self.state.nav_badges.diag_alerts;
+                                Some((
+                                    n.to_string(),
+                                    theme::accent_gold(),
+                                    format!("{n} alerts"),
+                                ))
+                            }
+                            Route::Graphics if self.state.nav_badges.graphics_modified > 0 => {
+                                let n = self.state.nav_badges.graphics_modified;
+                                Some((
+                                    n.to_string(),
+                                    theme::accent_teal(),
+                                    format!("{n} modified"),
+                                ))
+                            }
+                            Route::Settings if self.state.launcher_update_tag.is_some() => Some((
+                                "UPD".to_string(),
+                                theme::accent_mint(),
+                                "update available".to_string(),
+                            )),
+                            _ => None,
+                        }
+                    };
+
+                    let accessible_nav_name = match &badge_info {
+                        Some((_, _, spoken)) => format!("{}, {spoken}", route.label()),
+                        None => route.label().to_string(),
+                    };
+                    resp.widget_info(|| {
+                        egui::WidgetInfo::selected(
+                            egui::Role::Tab,
+                            true,
+                            active,
+                            accessible_nav_name.clone(),
+                        )
+                    });
+
                     let painter = ui.painter();
                     let bg = if active {
-                        theme::with_alpha(theme::accent_pink(), 36)
+                        theme::with_alpha(
+                            theme::accent_pink(),
+                            if accessibility::is_high_contrast_enabled() {
+                                68
+                            } else {
+                                36
+                            },
+                        )
                     } else if resp.hovered() {
                         theme::bg_surface_2()
                     } else {
@@ -1329,7 +1461,10 @@ impl LauncherApp {
                         painter.rect_stroke(
                             rect,
                             CornerRadius::same(8),
-                            Stroke::new(1.0, theme::with_alpha(theme::accent_pink(), 95)),
+                            Stroke::new(
+                                accessibility::border_stroke_width(),
+                                theme::with_alpha(theme::accent_pink(), 140),
+                            ),
                             StrokeKind::Inside,
                         );
                     }
@@ -1356,47 +1491,7 @@ impl LauncherApp {
                         },
                     );
 
-                    // Right-aligned badge indicator
-                    let badge_info: Option<(String, Color32)> = if is_dirty {
-                        Some(("●".to_string(), theme::accent_gold()))
-                    } else {
-                        match route {
-                            Route::Controls if self.state.nav_badges.controls_conflicts > 0 => {
-                                Some((
-                                    self.state.nav_badges.controls_conflicts.to_string(),
-                                    theme::accent_crimson(),
-                                ))
-                            }
-                            Route::Mods if self.state.nav_badges.mods_warnings > 0 => Some((
-                                self.state.nav_badges.mods_warnings.to_string(),
-                                theme::accent_gold(),
-                            )),
-                            Route::Saves if self.state.nav_badges.saves_warning => {
-                                Some(("!".to_string(), theme::accent_crimson()))
-                            }
-                            Route::PortWatch if self.state.nav_badges.portwatch_updates > 0 => {
-                                Some((
-                                    self.state.nav_badges.portwatch_updates.to_string(),
-                                    theme::accent_teal(),
-                                ))
-                            }
-                            Route::Diagnostics if self.state.nav_badges.diag_alerts > 0 => Some((
-                                self.state.nav_badges.diag_alerts.to_string(),
-                                theme::accent_gold(),
-                            )),
-                            Route::Graphics if self.state.nav_badges.graphics_modified > 0 => {
-                                Some((
-                                    self.state.nav_badges.graphics_modified.to_string(),
-                                    theme::accent_teal(),
-                                ))
-                            }
-                            Route::Settings if self.state.launcher_update_tag.is_some() => {
-                                Some(("UPD".to_string(), theme::accent_mint()))
-                            }
-                            _ => None,
-                        }
-                    };
-                    if let Some((txt, col)) = badge_info {
+                    if let Some((txt, col, _)) = badge_info {
                         painter.text(
                             Pos2::new(rect.right() - 10.0, rect.center().y),
                             Align2::RIGHT_CENTER,
@@ -1405,6 +1500,7 @@ impl LauncherApp {
                             col,
                         );
                     }
+                    accessibility::paint_focus_ring_if_focused(ui, &resp, CornerRadius::same(8));
                     ui.add_space(2.0);
                 }
 
@@ -1427,7 +1523,10 @@ impl LauncherApp {
                                     .color(theme::text_secondary()),
                             )
                             .fill(theme::bg_surface_1())
-                            .stroke(Stroke::new(1.0, theme::border_subtle()))
+                            .stroke(Stroke::new(
+                                accessibility::border_stroke_width(),
+                                theme::border_subtle(),
+                            ))
                             .corner_radius(CornerRadius::same(7)),
                         )
                         .clicked()
@@ -1440,7 +1539,10 @@ impl LauncherApp {
                     // Compact Display Target + 1-click Launcher Monitor Swap strip
                     Frame::new()
                         .fill(theme::bg_surface_1())
-                        .stroke(Stroke::new(1.0, theme::border_subtle()))
+                        .stroke(Stroke::new(
+                            accessibility::border_stroke_width(),
+                            theme::border_subtle(),
+                        ))
                         .corner_radius(CornerRadius::same(7))
                         .inner_margin(Margin::symmetric(8, 5))
                         .show(ui, |ui| {
@@ -1472,7 +1574,10 @@ impl LauncherApp {
                                                         .color(theme::accent_teal()),
                                                 )
                                                 .fill(BadgeTone::Teal.fill())
-                                                .stroke(Stroke::new(1.0, BadgeTone::Teal.border()))
+                                                .stroke(Stroke::new(
+                                                    accessibility::border_stroke_width(),
+                                                    BadgeTone::Teal.border(),
+                                                ))
                                                 .corner_radius(CornerRadius::same(5)),
                                             )
                                             .on_hover_text(swap_tip)
@@ -1543,20 +1648,26 @@ impl LauncherApp {
 
                     // Status indicator line
                     ui.horizontal(|ui| {
-                        let (dot_col, status_txt) = if running {
-                            (theme::accent_gold(), "Session Active (Locked)")
+                        let (status_tone, raw_status_txt) = if running {
+                            (BadgeTone::Gold, "Session Active (Locked)")
                         } else if self.state.has_any_dirty() {
-                            (theme::accent_pink(), "Unsaved Drafts")
+                            (BadgeTone::Pink, "Unsaved Drafts")
                         } else {
-                            (theme::accent_mint(), "Ready to Launch")
+                            (BadgeTone::Mint, "Ready to Launch")
                         };
-                        let (dot_r, _) = ui.allocate_exact_size(Vec2::splat(10.0), egui::Sense::hover());
+                        let dot_col = status_tone.accent();
+                        let status_txt = widgets::format_semantic_text(status_tone, raw_status_txt);
+                        let (dot_r, _) =
+                            ui.allocate_exact_size(Vec2::splat(10.0), egui::Sense::hover());
                         ui.painter().circle_filled(dot_r.center(), 4.0, dot_col);
-                        ui.label(
-                            RichText::new(status_txt)
+                        let resp = ui.label(
+                            RichText::new(&status_txt)
                                 .font(theme::font_semibold(11.5))
                                 .color(dot_col),
                         );
+                        resp.widget_info(|| {
+                            egui::WidgetInfo::labeled(egui::Role::Status, true, status_txt.clone())
+                        });
                     });
                 });
             });
@@ -1666,7 +1777,10 @@ impl LauncherApp {
             .frame(
                 Frame::new()
                     .fill(theme::bg_rail())
-                    .stroke(Stroke::new(1.0, theme::border_strong()))
+                    .stroke(Stroke::new(
+                        accessibility::border_stroke_width(),
+                        theme::border_strong(),
+                    ))
                     .inner_margin(Margin::symmetric(12, 8)),
             )
             .show(ui, |ui| {
@@ -1771,16 +1885,20 @@ impl LauncherApp {
             .show(ctx, |ui| {
                 ui.set_max_width(360.0);
                 for toast in &self.state.toasts {
+                    let rendered_title = widgets::format_semantic_text(toast.tone, &toast.title);
                     Frame::new()
                         .fill(theme::bg_surface_2())
-                        .stroke(Stroke::new(1.2, toast.tone.border()))
+                        .stroke(Stroke::new(
+                            accessibility::border_stroke_width().max(1.2),
+                            toast.tone.border(),
+                        ))
                         .corner_radius(CornerRadius::same(10))
                         .inner_margin(Margin::symmetric(12, 9))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 ui.vertical(|ui| {
                                     ui.label(
-                                        RichText::new(&toast.title)
+                                        RichText::new(&rendered_title)
                                             .font(theme::font_semibold(12.5))
                                             .color(toast.tone.accent()),
                                     );
@@ -1886,7 +2004,7 @@ impl eframe::App for LauncherApp {
         self.init_hwnd_once(frame);
         self.drain_cover_art(&ctx);
         self.drain_host_events(&ctx);
-        self.drain_rpc_responses();
+        self.drain_rpc_responses(&ctx);
         self.process_gamepad_navigation(&ctx);
         self.process_pending_actions(&ctx);
 
@@ -1918,29 +2036,49 @@ impl eframe::App for LauncherApp {
             .show(ui, |ui| {
                 self.render_global_alerts(ui);
 
-                match self.state.active_route {
-                    Route::Home => self.home_view.ui(ui, &mut self.state),
-                    Route::Runners => self.runners_view.ui(ui, &mut self.state),
-                    Route::Graphics => self.graphics_view.ui(ui, &mut self.state),
-                    Route::Controls => self.controls_view.ui(ui, &mut self.state),
-                    Route::Mods => self.mods_view.ui(ui, &mut self.state),
-                    Route::Saves => self.saves_view.ui(ui, &mut self.state),
-                    Route::PortWatch => self.portwatch_view.ui(ui, &mut self.state),
-                    Route::Diagnostics => self.diagnostics_view.ui(ui, &mut self.state),
-                    Route::Settings => self.settings_view.ui(ui, &mut self.state),
+                let preview_a11y_tab = self
+                    .state
+                    .screenshot_state
+                    .as_deref()
+                    .is_some_and(|s| s == "accessibility" || s.starts_with("accessibility_"));
+                if preview_a11y_tab {
+                    views::accessibility_tab::render_accessibility_tab(ui, &mut self.state);
+                    self.state.view_ready_for_screenshot = true;
+                } else {
+                    match self.state.active_route {
+                        Route::Home => self.home_view.ui(ui, &mut self.state),
+                        Route::Runners => self.runners_view.ui(ui, &mut self.state),
+                        Route::Graphics => self.graphics_view.ui(ui, &mut self.state),
+                        Route::Controls => self.controls_view.ui(ui, &mut self.state),
+                        Route::Mods => self.mods_view.ui(ui, &mut self.state),
+                        Route::Saves => self.saves_view.ui(ui, &mut self.state),
+                        Route::PortWatch => self.portwatch_view.ui(ui, &mut self.state),
+                        Route::Diagnostics => self.diagnostics_view.ui(ui, &mut self.state),
+                        Route::Settings => self.settings_view.ui(ui, &mut self.state),
+                    }
                 }
             });
 
         // Optional subtle Controller Navigation HUD bar ONLY when ON & gamepad attached
         if self.state.prefs.controller_nav_enabled && self.state.gamepad_connected_slot.is_some() {
             Area::new(Id::unique("gamepad_nav_hud"))
-                .anchor(Align2::CENTER_BOTTOM, Vec2::new(theme::RAIL_WIDTH * 0.5, -10.0))
+                .anchor(
+                    Align2::CENTER_BOTTOM,
+                    Vec2::new(
+                        accessibility::effective_rail_width(self.state.prefs.accessibility.ui_scale)
+                            * 0.5,
+                        -10.0,
+                    ),
+                )
                 .order(Order::Foreground)
                 .interactable(false)
                 .show(&ctx, |ui| {
                     Frame::new()
                         .fill(theme::with_alpha(theme::bg_rail(), 235))
-                        .stroke(Stroke::new(1.0, theme::with_alpha(theme::accent_teal(), 130)))
+                        .stroke(Stroke::new(
+                            accessibility::border_stroke_width(),
+                            theme::with_alpha(theme::accent_teal(), 130),
+                        ))
                         .corner_radius(CornerRadius::same(14))
                         .inner_margin(Margin::symmetric(12, 4))
                         .show(ui, |ui| {
@@ -1953,12 +2091,13 @@ impl eframe::App for LauncherApp {
                 });
         }
 
-        // 4. Global Modals, Drag-and-Drop Overlay & Toasts
+        // 4. Global Modals, Drag-and-Drop Overlay, Toasts & Focus Ring
         modals::diff_confirm::show(&ctx, &mut self.state);
         modals::license_setup::show(&ctx, &mut self.state);
         modals::shader_rebuild::show(&ctx, &mut self.state);
         self.handle_os_drag_and_drop(&ctx);
         self.render_toasts(&ctx);
+        accessibility::paint_global_focus_ring(&ctx);
 
         // 5. Automated Native Screenshot QA Hook
         self.handle_screenshot_qa(&ctx);

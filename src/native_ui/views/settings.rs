@@ -1516,26 +1516,6 @@ impl SettingsView {
         });
     }
 
-    /// Clean plug-in seam for `@accessibility-specialist` (`views::accessibility_tab::render_accessibility_tab`).
-    fn render_accessibility_tab_stub(&mut self, ui: &mut egui::Ui, _state: &mut SharedAppState) {
-        widgets::accent_card(ui, theme::accent_teal(), |ui| {
-            ui.set_min_width(ui.available_width());
-            widgets::section_header(
-                ui,
-                "Accessibility Suite",
-                Some("Colorblind palette adaptation, non-color semantic badges, UI scaling, high-contrast, focus outlines, reduced motion, and AccessKit screen reader support."),
-            );
-            ui.add_space(10.0);
-            widgets::callout_banner(
-                ui,
-                BadgeTone::Teal,
-                "Accessibility Module Seam Ready",
-                "This tab connects directly to ThemePalette (BASE_PALETTE -> resolve_effective_palette -> AtomicU32 active slots) and renders accessibility_tab::render_accessibility_tab once merged.",
-                None,
-            );
-        });
-    }
-
     fn render_scan_permission_modal(&mut self, ctx: &egui::Context, state: &mut SharedAppState) {
         if !self.scan_permission_modal_open {
             return;
@@ -2161,19 +2141,23 @@ impl LauncherView for SettingsView {
             return;
         }
 
-        ScrollArea::vertical()
-            .id_salt("settings_main_scroll")
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                match self.active_tab {
-                    SettingsTab::Themes => self.render_themes_tab(ui, state),
-                    SettingsTab::ControllerDiscord => self.render_controller_discord_tab(ui, state),
-                    SettingsTab::Updates => self.render_updates_tab(ui, state),
-                    SettingsTab::Paths => self.render_paths_tab(ui, state),
-                    SettingsTab::Accessibility => self.render_accessibility_tab_stub(ui, state),
-                }
-                ui.add_space(16.0);
-            });
+        if self.active_tab == SettingsTab::Accessibility {
+            crate::native_ui::views::accessibility_tab::render_accessibility_tab(ui, state);
+        } else {
+            ScrollArea::vertical()
+                .id_salt("settings_main_scroll")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    match self.active_tab {
+                        SettingsTab::Themes => self.render_themes_tab(ui, state),
+                        SettingsTab::ControllerDiscord => self.render_controller_discord_tab(ui, state),
+                        SettingsTab::Updates => self.render_updates_tab(ui, state),
+                        SettingsTab::Paths => self.render_paths_tab(ui, state),
+                        SettingsTab::Accessibility => {}
+                    }
+                    ui.add_space(16.0);
+                });
+        }
 
         // Permission confirmation dialog (strictly Foreground over Middle scrim)
         let ctx = ui.ctx().clone();

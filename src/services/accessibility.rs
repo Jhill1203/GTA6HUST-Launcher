@@ -160,4 +160,24 @@ mod tests {
         .unwrap_err();
         assert_eq!(err.code, crate::ipc::protocol::ErrorCode::Validation);
     }
+
+    #[test]
+    fn ipc_accessibility_succeeds_even_when_game_lockfile_is_active() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path().join("port");
+        std::fs::create_dir_all(root.join("bin")).unwrap();
+        let ctx = AppContext::new_for_test(root);
+        // Simulate an active running game lock
+        ctx.locks.set_test_locked(true, true, false);
+        assert!(ctx.locks.is_game_running());
+
+        let res = dispatch(
+            "settings:set_accessibility",
+            json!({ "high_contrast": true, "reduced_motion": true }),
+            &ctx,
+        )
+        .unwrap();
+        assert_eq!(res["accessibility"]["high_contrast"], true);
+        assert_eq!(res["accessibility"]["reduced_motion"], true);
+    }
 }

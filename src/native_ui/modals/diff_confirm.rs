@@ -17,8 +17,11 @@ pub fn show(ctx: &egui::Context, state: &mut SharedAppState) {
         .order(Order::Middle)
         .fade_in(false)
         .show(ctx, |ui| {
-            ui.painter()
-                .rect_filled(screen, CornerRadius::ZERO, Color32::from_black_alpha(190));
+            ui.painter().rect_filled(
+                screen,
+                CornerRadius::ZERO,
+                Color32::from_black_alpha(crate::native_ui::accessibility::modal_scrim_alpha()),
+            );
         });
 
     let total = state.total_dirty_count();
