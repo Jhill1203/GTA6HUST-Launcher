@@ -1,29 +1,40 @@
-use crate::core::locks::{LockMonitor, detect_running_game_processes_with_extra};
+use crate::core::locks::LockMonitor;
+#[cfg(windows)]
+use crate::core::locks::detect_running_game_processes_with_extra;
 use crate::core::prefs;
 use crate::ipc::dispatch::AppContext;
 use crate::ipc::protocol::{ApiError, ApiResult, EventEmitter};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+#[cfg(windows)]
 use std::collections::HashSet;
+#[cfg(windows)]
 use std::ffi::c_void;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
+#[cfg(windows)]
 use std::time::{Duration, Instant};
+#[cfg(windows)]
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
+#[cfg(windows)]
 use windows::Win32::Graphics::Gdi::{
     DEVMODEW, DISPLAY_DEVICEW, ENUM_CURRENT_SETTINGS, EnumDisplayDevicesW, EnumDisplayMonitors,
     EnumDisplaySettingsW, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST,
     MONITORINFO, MONITORINFOEXW, MonitorFromWindow,
 };
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetWindowLongW, GetWindowRect,
     GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, IsZoomed,
     SW_MAXIMIZE, SW_RESTORE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER,
-    SetWindowPos, ShowWindow, WS_CAPTION, WS_CHILD, WS_EX_TOOLWINDOW,
+    SetWindowPos, ShowWindow, WS_CHILD, WS_EX_TOOLWINDOW,
 };
+#[cfg(windows)]
 use windows_core::{BOOL, PCWSTR};
 
+#[cfg(windows)]
 const MONITORINFOF_PRIMARY_FLAG: u32 = 1;
+#[cfg(windows)]
 const DISPLAY_DEVICE_ACTIVE_FLAG: u32 = 0x0000_0001;
 
 /// Hustler (`hustler-pc/src/system/window.rs`) has no native `LARP_MONITOR`/`LARP_DISPLAY`
@@ -31,8 +42,14 @@ const DISPLAY_DEVICE_ACTIVE_FLAG: u32 = 0x0000_0001;
 /// `WM_WINDOWPOSCHANGED` handler natively snaps borderless bounds & updates monitor refresh Hz
 /// whenever the window is moved externally via Win32 `SetWindowPos`.
 pub const NATIVE_ENV_MONITOR_SUPPORTED: bool = false;
+#[cfg(windows)]
 pub const NATIVE_ENV_STRATEGY: &str = "win32_window_placement";
+#[cfg(not(windows))]
+pub const NATIVE_ENV_STRATEGY: &str = "linux_xrandr_wayland";
+#[cfg(windows)]
 pub const NATIVE_ENV_DETAIL: &str = "Hustler (crates/hustler-pc/src/system/window.rs) creates its initial window on MONITOR_DEFAULTTOPRIMARY with no LARP_MONITOR env var, and natively handles WM_WINDOWPOSCHANGED to snap borderless bounds and update refresh Hz when moved via Win32 SetWindowPos.";
+#[cfg(not(windows))]
+pub const NATIVE_ENV_DETAIL: &str = "On Linux, attached displays are enumerated via xrandr / wlr-randr / DRM. Window placement across displays is managed by your X11/Wayland compositor.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MonitorInfo {
@@ -365,7 +382,8 @@ pub fn cycle_next_monitor<'a>(
 
 /// Determines whether a top-level game window is borderless/popup (`WS_POPUP` without `WS_CAPTION`).
 pub fn is_borderless_window_style(style: u32) -> bool {
-    (style & WS_CAPTION.0) == 0
+    const WS_CAPTION_MASK: u32 = 0x00C0_0000;
+    (style & WS_CAPTION_MASK) == 0
 }
 
 /// Pure target rect calculator for game windows:
@@ -451,13 +469,8 @@ fn fit_aspect_within(w: i32, h: i32, max_w: i32, max_h: i32) -> (i32, i32) {
 }
 
 /// Spawns a bounded background thread after launching the game that snaps its visible top-level
-/// window onto `target_device` once created.
-///
-/// Safety guarantees:
-/// - Polls at 250ms intervals for at most 30 seconds (120 ticks), then exits cleanly.
-/// - Exits immediately if the game process terminates before showing a window.
-/// - Exits immediately after moving the window and confirming settlement on the target monitor.
-/// - Zero leaked threads, zero idle CPU once settled.
+/// window onto `target_device` once created (Windows only; no-op on Linux Wayland/X11).
+#[cfg(windows)]
 pub fn spawn_launch_monitor_watcher(
     launched_pid: u32,
     watched_process_name: String,
@@ -537,6 +550,7 @@ pub fn spawn_launch_monitor_watcher(
 
 /// Enumerates all attached Windows monitors using Win32 `EnumDisplayMonitors`,
 /// `GetMonitorInfoW`, `EnumDisplayDevicesW`, and `EnumDisplaySettingsW`.
+#[cfg(windows)]
 pub fn enumerate_monitors(launcher_hwnd: isize) -> Vec<MonitorInfo> {
     let launcher_device = monitor_device_for_hwnd(launcher_hwnd);
     let mut raw_list: Vec<RawMonitorEntry> = Vec::new();
@@ -632,6 +646,7 @@ pub fn enumerate_monitors(launcher_hwnd: isize) -> Vec<MonitorInfo> {
         .collect()
 }
 
+#[cfg(windows)]
 struct RawMonitorEntry {
     device_name: String,
     friendly_name: String,
@@ -649,6 +664,7 @@ struct RawMonitorEntry {
     bits_per_pel: u32,
 }
 
+#[cfg(windows)]
 fn query_display_names(device_w: &[u16], device_name: &str) -> (String, String) {
     let mut adapter_name = String::new();
     let mut friendly_name = String::new();
@@ -706,6 +722,7 @@ fn query_display_names(device_w: &[u16], device_name: &str) -> (String, String) 
     (friendly_name, adapter_name)
 }
 
+#[cfg(windows)]
 fn query_display_mode(device_w: &[u16]) -> (u32, u32, u32, u32) {
     unsafe {
         let mut mode: DEVMODEW = std::mem::zeroed();
@@ -725,6 +742,7 @@ fn query_display_mode(device_w: &[u16]) -> (u32, u32, u32, u32) {
     }
 }
 
+#[cfg(windows)]
 pub fn monitor_device_for_hwnd(hwnd_raw: isize) -> Option<String> {
     if hwnd_raw == 0 {
         return None;
@@ -750,6 +768,7 @@ pub fn monitor_device_for_hwnd(hwnd_raw: isize) -> Option<String> {
     None
 }
 
+#[cfg(windows)]
 fn collect_candidate_pids(
     explicit_pid: Option<u32>,
     extra_exe: Option<&str>,
@@ -778,12 +797,14 @@ fn collect_candidate_pids(
 /// Locates the primary visible top-level window belonging to the running game (`larp.exe`,
 /// `vodka.exe`, `hustler.exe`, `victory.exe`, or active runner PID), skipping console windows
 /// and tiny helper windows (such as Hustler's 10x10 `on_top` helper).
+#[cfg(windows)]
 pub fn find_live_game_window(ctx: &AppContext) -> Option<LiveWindowInfo> {
     let snap = ctx.locks.snapshot();
     let pids = collect_candidate_pids(None, None, &snap);
     find_live_game_window_for_pids(&pids)
 }
 
+#[cfg(windows)]
 fn find_live_game_window_for_pids(pids: &HashSet<u32>) -> Option<LiveWindowInfo> {
     if pids.is_empty() {
         return None;
@@ -879,6 +900,7 @@ fn find_live_game_window_for_pids(pids: &HashSet<u32>) -> Option<LiveWindowInfo>
     search.candidates.into_iter().next()
 }
 
+#[cfg(windows)]
 fn move_hwnd_to_monitor(
     hwnd_raw: isize,
     target: &MonitorInfo,
@@ -985,9 +1007,306 @@ fn move_hwnd_to_monitor(
     })
 }
 
+#[cfg(windows)]
 fn utf16_cstr_to_string(buf: &[u16]) -> String {
     let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
     String::from_utf16_lossy(&buf[..len]).trim().to_string()
+}
+
+/// Parses `xrandr --query` stdout into normalized `MonitorInfo` entries (works on X11 and XWayland).
+pub fn parse_xrandr_output(stdout: &str) -> Vec<MonitorInfo> {
+    let mut parsed: Vec<MonitorInfo> = Vec::new();
+    let mut current: Option<MonitorInfo> = None;
+
+    for line in stdout.lines() {
+        if !line.starts_with(' ') && !line.starts_with('\t') {
+            if let Some(m) = current.take() {
+                parsed.push(m);
+            }
+            let mut parts = line.split_whitespace();
+            let Some(output_name) = parts.next() else {
+                continue;
+            };
+            let Some(status) = parts.next() else {
+                continue;
+            };
+            if status != "connected" {
+                continue;
+            }
+            let rest: Vec<&str> = parts.collect();
+            let is_primary = rest.iter().any(|&tok| tok == "primary");
+            let geom = rest.iter().find_map(|tok| parse_xrandr_geometry(tok));
+            let Some((width, height, x, y)) = geom else {
+                continue;
+            };
+            current = Some(MonitorInfo {
+                index: 0,
+                device_name: output_name.to_string(),
+                friendly_name: format!("Display {output_name}"),
+                adapter_name: "Linux XRandR/Wayland".to_string(),
+                is_primary,
+                x,
+                y,
+                width,
+                height,
+                work_x: x,
+                work_y: y,
+                work_width: width,
+                work_height: height,
+                refresh_hz: 60,
+                bits_per_pel: 24,
+                is_launcher_current: false,
+            });
+        } else if let Some(ref mut mon) = current {
+            // Mode line: `   2560x1440    143.99*+ 120.00   60.00`
+            for tok in line.split_whitespace().skip(1) {
+                if tok.contains('*') {
+                    let clean: String = tok
+                        .chars()
+                        .take_while(|c| c.is_ascii_digit() || *c == '.')
+                        .collect();
+                    if let Ok(hz_f) = clean.parse::<f64>() {
+                        let hz = hz_f.round().clamp(1.0, 1000.0) as u32;
+                        mon.refresh_hz = hz;
+                    }
+                    break;
+                }
+            }
+        }
+    }
+    if let Some(m) = current.take() {
+        parsed.push(m);
+    }
+
+    // Ensure at least one monitor is flagged primary if xrandr omitted `primary`
+    if !parsed.is_empty() && !parsed.iter().any(|m| m.is_primary) {
+        parsed[0].is_primary = true;
+    }
+
+    parsed.sort_by(|a, b| {
+        b.is_primary
+            .cmp(&a.is_primary)
+            .then_with(|| a.x.cmp(&b.x))
+            .then_with(|| a.y.cmp(&b.y))
+            .then_with(|| a.device_name.cmp(&b.device_name))
+    });
+    for (idx, m) in parsed.iter_mut().enumerate() {
+        m.index = idx;
+    }
+    parsed
+}
+
+fn parse_xrandr_geometry(tok: &str) -> Option<(i32, i32, i32, i32)> {
+    // Format: `2560x1440+0+0` or `1920x1080-1920+180`
+    let (size_part, pos_part) = {
+        let sign_idx = tok.find(['+', '-'])?;
+        (&tok[..sign_idx], &tok[sign_idx..])
+    };
+    let (w_str, h_str) = size_part.split_once('x')?;
+    let width = w_str.parse::<i32>().ok()?;
+    let height = h_str.parse::<i32>().ok()?;
+    if width <= 0 || height <= 0 {
+        return None;
+    }
+    // Find second sign in `pos_part` (after index 0)
+    let second_sign = pos_part[1..].find(['+', '-']).map(|i| i + 1)?;
+    let x = pos_part[..second_sign].parse::<i32>().ok()?;
+    let y = pos_part[second_sign..].parse::<i32>().ok()?;
+    Some((width, height, x, y))
+}
+
+#[cfg(not(windows))]
+pub fn enumerate_monitors(_launcher_hwnd: isize) -> Vec<MonitorInfo> {
+    if let Ok(out) = std::process::Command::new("xrandr").arg("--query").output() {
+        if out.status.success() {
+            let text = String::from_utf8_lossy(&out.stdout);
+            let list = parse_xrandr_output(&text);
+            if !list.is_empty() {
+                return list;
+            }
+        }
+    }
+    if let Ok(out) = std::process::Command::new("wlr-randr").output() {
+        if out.status.success() {
+            let text = String::from_utf8_lossy(&out.stdout);
+            let list = parse_wlr_randr_output(&text);
+            if !list.is_empty() {
+                return list;
+            }
+        }
+    }
+    enumerate_drm_fallback()
+}
+
+#[cfg(not(windows))]
+fn parse_wlr_randr_output(stdout: &str) -> Vec<MonitorInfo> {
+    let mut out = Vec::new();
+    let mut cur_name: Option<String> = None;
+    let mut cur_w = 0i32;
+    let mut cur_h = 0i32;
+    let mut cur_x = 0i32;
+    let mut cur_y = 0i32;
+    let mut cur_hz = 60u32;
+
+    let flush = |out: &mut Vec<MonitorInfo>,
+                 name: &mut Option<String>,
+                 w: &mut i32,
+                 h: &mut i32,
+                 x: &mut i32,
+                 y: &mut i32,
+                 hz: &mut u32| {
+        if let Some(dev) = name.take() {
+            if *w > 0 && *h > 0 {
+                let idx = out.len();
+                out.push(MonitorInfo {
+                    index: idx,
+                    device_name: dev.clone(),
+                    friendly_name: format!("Display {dev}"),
+                    adapter_name: "Linux Wayland".to_string(),
+                    is_primary: idx == 0,
+                    x: *x,
+                    y: *y,
+                    width: *w,
+                    height: *h,
+                    work_x: *x,
+                    work_y: *y,
+                    work_width: *w,
+                    work_height: *h,
+                    refresh_hz: *hz,
+                    bits_per_pel: 24,
+                    is_launcher_current: false,
+                });
+            }
+        }
+        *w = 0;
+        *h = 0;
+        *x = 0;
+        *y = 0;
+        *hz = 60;
+    };
+
+    for line in stdout.lines() {
+        if !line.starts_with(' ') && !line.starts_with('\t') {
+            flush(&mut out, &mut cur_name, &mut cur_w, &mut cur_h, &mut cur_x, &mut cur_y, &mut cur_hz);
+            if let Some(tok) = line.split_whitespace().next() {
+                if !tok.is_empty() {
+                    cur_name = Some(tok.to_string());
+                }
+            }
+        } else {
+            let trimmed = line.trim();
+            if trimmed.contains("current") {
+                // `2560x1440 px, 144.000000 Hz (preferred, current)`
+                if let Some(res_tok) = trimmed.split_whitespace().next() {
+                    if let Some((ws, hs)) = res_tok.split_once('x') {
+                        if let (Ok(w), Ok(h)) = (ws.parse::<i32>(), hs.parse::<i32>()) {
+                            cur_w = w;
+                            cur_h = h;
+                        }
+                    }
+                }
+                if let Some((_, after_comma)) = trimmed.split_once(',') {
+                    if let Some(hz_tok) = after_comma.split_whitespace().next() {
+                        if let Ok(hz_f) = hz_tok.parse::<f64>() {
+                            cur_hz = hz_f.round().clamp(1.0, 1000.0) as u32;
+                        }
+                    }
+                }
+            } else if let Some(pos) = trimmed.strip_prefix("Position:") {
+                if let Some((xs, ys)) = pos.trim().split_once(',') {
+                    if let (Ok(x), Ok(y)) = (xs.trim().parse::<i32>(), ys.trim().parse::<i32>()) {
+                        cur_x = x;
+                        cur_y = y;
+                    }
+                }
+            }
+        }
+    }
+    flush(&mut out, &mut cur_name, &mut cur_w, &mut cur_h, &mut cur_x, &mut cur_y, &mut cur_hz);
+    out
+}
+
+#[cfg(not(windows))]
+fn enumerate_drm_fallback() -> Vec<MonitorInfo> {
+    let mut out = Vec::new();
+    let Ok(entries) = std::fs::read_dir("/sys/class/drm") else {
+        return out;
+    };
+    let mut x_cursor = 0i32;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !name.contains('-') {
+            continue;
+        }
+        let status = std::fs::read_to_string(entry.path().join("status")).unwrap_or_default();
+        if status.trim() != "connected" {
+            continue;
+        }
+        let modes = std::fs::read_to_string(entry.path().join("modes")).unwrap_or_default();
+        let Some(first_mode) = modes.lines().next() else {
+            continue;
+        };
+        let Some((ws, hs)) = first_mode.trim().split_once('x') else {
+            continue;
+        };
+        let (Ok(w), Ok(h)) = (ws.parse::<i32>(), hs.parse::<i32>()) else {
+            continue;
+        };
+        let idx = out.len();
+        let short_name = name.split_once('-').map(|(_, rest)| rest).unwrap_or(&name);
+        out.push(MonitorInfo {
+            index: idx,
+            device_name: short_name.to_string(),
+            friendly_name: format!("Display {short_name}"),
+            adapter_name: "Linux DRM".to_string(),
+            is_primary: idx == 0,
+            x: x_cursor,
+            y: 0,
+            width: w,
+            height: h,
+            work_x: x_cursor,
+            work_y: 0,
+            work_width: w,
+            work_height: h,
+            refresh_hz: 60,
+            bits_per_pel: 24,
+            is_launcher_current: false,
+        });
+        x_cursor = x_cursor.saturating_add(w);
+    }
+    out
+}
+
+#[cfg(not(windows))]
+pub fn monitor_device_for_hwnd(_hwnd_raw: isize) -> Option<String> {
+    None
+}
+
+#[cfg(not(windows))]
+pub fn find_live_game_window(_ctx: &AppContext) -> Option<LiveWindowInfo> {
+    None
+}
+
+#[cfg(not(windows))]
+pub fn spawn_launch_monitor_watcher(
+    _launched_pid: u32,
+    _watched_process_name: String,
+    _target_device: String,
+    _locks: Arc<LockMonitor>,
+    _emitter: EventEmitter,
+) {
+}
+
+#[cfg(not(windows))]
+fn move_hwnd_to_monitor(
+    _hwnd_raw: isize,
+    _target: &MonitorInfo,
+    _is_game_window: bool,
+    _no_activate: bool,
+) -> ApiResult<MoveWindowOutcome> {
+    Err(ApiError::validation(
+        "Programmatic window snapping across monitors is not supported on Linux Wayland/X11 — move the window using your compositor shortcut.",
+    ))
 }
 
 #[cfg(test)]
@@ -1167,6 +1486,7 @@ mod tests {
         );
     }
 
+    #[cfg(windows)]
     #[test]
     fn live_win32_monitors_list_and_set_game_monitor_work_in_temp_root() {
         let tmp = TempDir::new().unwrap();
@@ -1217,5 +1537,45 @@ mod tests {
         // Swap cycles cleanly without panicking even on single-monitor machines
         let swapped = handle("swap_game_monitor", json!({ "also_move_live": false }), &ctx).unwrap();
         assert!(swapped["swapped_to"].is_string());
+    }
+
+    #[test]
+    fn xrandr_parser_handles_multi_monitor_primary_negative_offsets_and_hz() {
+        let sample = "\
+Screen 0: minimum 320 x 200, current 6400 x 2160, maximum 16384 x 16384
+HDMI-1 connected 1920x1080-1920+180 (normal left inverted right x axis y axis) 527mm x 296mm
+   1920x1080     60.00 + 143.99*  120.00
+DP-1 connected primary 2560x1440+0+0 (normal left inverted right x axis y axis) 597mm x 336mm
+   2560x1440    239.96*+ 144.00   60.00
+DP-2 disconnected (normal left inverted right x axis y axis)
+DP-3 connected 3840x2160+2560+0 (normal left inverted right x axis y axis) 698mm x 393mm
+   3840x2160    119.88*+  60.00
+";
+        let mons = parse_xrandr_output(sample);
+        assert_eq!(mons.len(), 3);
+        // Primary comes first (#0)
+        assert_eq!(mons[0].device_name, "DP-1");
+        assert!(mons[0].is_primary);
+        assert_eq!((mons[0].width, mons[0].height, mons[0].refresh_hz), (2560, 1440, 240));
+        // Left negative-X monitor comes next (#1)
+        assert_eq!(mons[1].device_name, "HDMI-1");
+        assert_eq!((mons[1].x, mons[1].y, mons[1].refresh_hz), (-1920, 180, 144));
+        // Right 4K monitor (#2)
+        assert_eq!(mons[2].device_name, "DP-3");
+        assert_eq!((mons[2].x, mons[2].width, mons[2].refresh_hz), (2560, 3840, 120));
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn linux_monitors_list_payload_works_in_headless_temp_root() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path().join("port");
+        std::fs::create_dir_all(&root).unwrap();
+        let ctx = AppContext::new_for_test(root);
+
+        let list = handle("list", json!({}), &ctx).unwrap();
+        assert!(list["monitors"].is_array());
+        assert_eq!(list["native_env_support"]["supported"], false);
+        assert_eq!(list["native_env_support"]["strategy"], "linux_xrandr_wayland");
     }
 }

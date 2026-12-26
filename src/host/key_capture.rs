@@ -1,9 +1,15 @@
 use crate::ipc::protocol::EventEmitter;
+#[cfg(windows)]
 use serde_json::json;
+#[cfg(windows)]
 use std::ffi::c_void;
+#[cfg(windows)]
 use std::sync::Mutex;
+#[cfg(windows)]
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(windows)]
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+#[cfg(windows)]
 use windows::Win32::UI::Input::XboxController::{
     XINPUT_GAMEPAD_A, XINPUT_GAMEPAD_B, XINPUT_GAMEPAD_BACK, XINPUT_GAMEPAD_DPAD_DOWN,
     XINPUT_GAMEPAD_DPAD_LEFT, XINPUT_GAMEPAD_DPAD_RIGHT, XINPUT_GAMEPAD_DPAD_UP,
@@ -11,24 +17,35 @@ use windows::Win32::UI::Input::XboxController::{
     XINPUT_GAMEPAD_RIGHT_THUMB, XINPUT_GAMEPAD_START, XINPUT_GAMEPAD_X, XINPUT_GAMEPAD_Y,
     XINPUT_STATE, XInputGetState,
 };
+#[cfg(windows)]
 use windows::Win32::UI::Input::{
     GetRawInputData, HRAWINPUT, RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER, RID_INPUT, RIDEV_REMOVE,
     RegisterRawInputDevices,
 };
+#[cfg(windows)]
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, WM_APPCOMMAND, WM_INPUT, WM_SYSKEYDOWN,
 };
 
+#[cfg(windows)]
 const SUBCLASS_ID: usize = 0x6761_0001;
+#[cfg(windows)]
 const APPCOMMAND_BROWSER_BACKWARD: u16 = 1;
+#[cfg(windows)]
 const APPCOMMAND_BROWSER_FORWARD: u16 = 2;
 
+#[cfg(windows)]
 const HID_USAGE_PAGE_GENERIC: u16 = 0x01;
+#[cfg(windows)]
 const HID_USAGE_GENERIC_KEYBOARD: u16 = 0x06;
+#[cfg(windows)]
 const RI_KEY_BREAK: u16 = 0x0001;
+#[cfg(windows)]
 const RI_KEY_E0: u16 = 0x0002;
 
+#[cfg(windows)]
 struct CaptureState {
     emitter: EventEmitter,
     mode: Mutex<Option<String>>,
@@ -37,15 +54,29 @@ struct CaptureState {
 
 /// Zero-Global-Hook HWND-only capture subclass (#21.2).
 /// NEVER installs `WH_KEYBOARD_LL` or `WH_MOUSE_LL`.
-/// - Always swallows `WM_APPCOMMAND` Mouse4/Mouse5 browser navigation on our own HWND.
-/// - While capture mode is active and our HWND is foreground, forwards Mouse4/Mouse5,
-///   sided `LShift/RShift`, `LCtrl/RCtrl`, `LAlt/RAlt`, `F10`, and `PrintScreen` via
-///   foreground-only `WM_INPUT` (explicitly NO `RIDEV_INPUTSINK`) as `key_captured` events.
+/// - On Windows: swallows `WM_APPCOMMAND` Mouse4/Mouse5 and forwards foreground `WM_INPUT`
+///   for sided modifiers, `F10`, and `PrintScreen`.
+/// - On Linux: clean non-Win32 stub; `egui::Event::Key` and `PointerButton::Extra1`/`Extra2`
+///   drive native key capture directly inside `KeyCaptureModal`.
+#[cfg(windows)]
 pub struct HwndKeyCapture {
     hwnd: HWND,
     state_ptr: *mut CaptureState,
 }
 
+#[cfg(not(windows))]
+pub struct HwndKeyCapture;
+
+#[cfg(not(windows))]
+impl HwndKeyCapture {
+    pub fn install(_hwnd_raw: isize, _emitter: EventEmitter) -> Option<Self> {
+        None
+    }
+
+    pub fn set_active(&self, _active: bool, _mode: Option<String>) {}
+}
+
+#[cfg(windows)]
 impl HwndKeyCapture {
     pub fn install(hwnd_raw: isize, emitter: EventEmitter) -> Option<Self> {
         if hwnd_raw == 0 {
@@ -113,6 +144,7 @@ impl HwndKeyCapture {
     }
 }
 
+#[cfg(windows)]
 impl Drop for HwndKeyCapture {
     fn drop(&mut self) {
         self.set_active(false, None);
@@ -126,6 +158,7 @@ impl Drop for HwndKeyCapture {
     }
 }
 
+#[cfg(windows)]
 unsafe extern "system" fn capture_subclass_proc(
     hwnd: HWND,
     msg: u32,
@@ -201,6 +234,7 @@ unsafe extern "system" fn capture_subclass_proc(
     unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
 }
 
+#[cfg(windows)]
 fn handle_foreground_raw_input(lparam: LPARAM, state: &CaptureState) {
     let mut size: u32 = 0;
     let hraw = HRAWINPUT(lparam.0 as *mut c_void);
@@ -268,9 +302,10 @@ fn handle_foreground_raw_input(lparam: LPARAM, state: &CaptureState) {
     );
 }
 
-/// On-demand native Win32 XInput gamepad button poll.
+/// On-demand gamepad button poll (Windows: Win32 XInput; Linux: safe non-blocking stub).
 /// Call ONLY while Key Capture modal is open in `pad_single` or `pad_combo` mode
 /// (ZERO idle polling!). Returns currently pressed canonical button names.
+#[cfg(windows)]
 pub fn poll_xinput_buttons() -> Vec<&'static str> {
     let mut pressed = Vec::new();
     for user_index in 0..4u32 {
@@ -312,6 +347,11 @@ pub fn poll_xinput_buttons() -> Vec<&'static str> {
         }
     }
     pressed
+}
+
+#[cfg(not(windows))]
+pub fn poll_xinput_buttons() -> Vec<&'static str> {
+    Vec::new()
 }
 
 /// Maps `egui::Key` to a Win32 Virtual-Key code for the native Key Capture modal.

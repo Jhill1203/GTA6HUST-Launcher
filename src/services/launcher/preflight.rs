@@ -31,6 +31,7 @@ const NVIDIA_CORE_DLLS: &[&str] = &[
     "streamline/sl.reflex.dll",
 ];
 
+#[cfg(windows)]
 const VC_RUNTIME_DLLS: &[&str] = &[
     "vcruntime140.dll",
     "vcruntime140_1.dll",
@@ -335,6 +336,7 @@ pub fn fix_vise_fg_compat(ctx: &AppContext) -> ApiResult<Value> {
     }))
 }
 
+#[cfg(windows)]
 pub fn check_vc_runtime() -> bool {
     let sys_root = std::env::var_os("SystemRoot")
         .map(std::path::PathBuf::from)
@@ -343,6 +345,13 @@ pub fn check_vc_runtime() -> bool {
     VC_RUNTIME_DLLS
         .iter()
         .all(|dll| sys32.join(dll).is_file())
+}
+
+#[cfg(not(windows))]
+pub fn check_vc_runtime() -> bool {
+    // On Linux there is no Windows System32 VC++ runtime; consider runtime ready when a
+    // Proton/Wine compatibility layer is available (or native Linux binary is used).
+    crate::core::linux_compat::detect_windows_compat_runtime(None).is_some()
 }
 
 pub fn check_direct3d_agility(paths: &LauncherPaths) -> bool {

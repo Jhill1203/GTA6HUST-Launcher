@@ -405,8 +405,8 @@ mod imp {
         Ok(())
     }
 
-    pub fn disk_free_bytes(_path: &Path) -> Option<u64> {
-        None
+    pub fn disk_free_bytes(path: &Path) -> Option<u64> {
+        crate::core::linux_compat::disk_free_bytes(path)
     }
 }
 

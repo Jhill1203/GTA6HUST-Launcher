@@ -2,10 +2,9 @@ use crate::core::config_io::{WritePolicy, sanitize_text_bytes, write_root_txt};
 use crate::core::locks::{GameRunState, SelfManagedRun};
 use crate::ipc::dispatch::AppContext;
 use crate::ipc::protocol::{ApiError, ApiResult, EventEmitter};
-use crate::services::launcher::runner::no_window_flag;
+use crate::services::launcher::runner::configure_background_command;
 use serde_json::{Value, json};
 use std::io::Read;
-use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -269,13 +268,13 @@ fn run_tool_streaming(
     stage: &str,
     base_pct: u32,
 ) -> ApiResult<()> {
-    let mut child = Command::new(exe)
-        .args(args)
-        .current_dir(cwd)
+    let mut cmd = build_setup_tool_command(exe, args, cwd)?;
+    cmd.current_dir(cwd)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .creation_flags(no_window_flag())
+        .stderr(Stdio::piped());
+    configure_background_command(&mut cmd);
+    let mut child = cmd
         .spawn()
         .map_err(|e| ApiError::io(format!("Failed to start {}: {e}", exe.display())))?;
 
@@ -398,6 +397,40 @@ fn run_tool_streaming(
         )));
     }
     Ok(())
+}
+
+#[cfg(windows)]
+fn build_setup_tool_command(exe: &Path, args: &[String], _cwd: &Path) -> ApiResult<Command> {
+    let mut cmd = Command::new(exe);
+    cmd.args(args);
+    Ok(cmd)
+}
+
+#[cfg(not(windows))]
+fn build_setup_tool_command(exe: &Path, args: &[String], cwd: &Path) -> ApiResult<Command> {
+    if !crate::core::linux_compat::is_windows_executable_path(exe) {
+        let mut cmd = Command::new(exe);
+        cmd.args(args);
+        return Ok(cmd);
+    }
+    let runtime = crate::core::linux_compat::detect_windows_compat_runtime(None).ok_or_else(|| {
+        ApiError::preflight(format!(
+            "Cannot run Windows setup tool {} on Linux without Proton (Steam / umu-run) or Wine.",
+            exe.display()
+        ))
+    })?;
+    let wineprefix = cwd.join(".launcher").join("wineprefix");
+    let _ = std::fs::create_dir_all(&wineprefix);
+    let (host_exe, host_args, extra_env) =
+        crate::core::linux_compat::build_compat_command(&runtime, exe, args, &wineprefix);
+    let mut cmd = Command::new(host_exe);
+    cmd.args(host_args);
+    for (k, v) in extra_env {
+        if std::env::var_os(&k).is_none() {
+            cmd.env(k, v);
+        }
+    }
+    Ok(cmd)
 }
 
 fn pump_progress_lines<R: Read>(mut reader: R, tx: crossbeam_channel::Sender<String>) {

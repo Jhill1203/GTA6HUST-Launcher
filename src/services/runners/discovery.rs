@@ -229,9 +229,24 @@ pub fn discover_runners(
         }
     }
 
-    // 2. Well-known %LOCALAPPDATA% runner folders (fixed sentinels only; never crawls all of LocalAppData)
+    // 2. Well-known %LOCALAPPDATA% (Windows) or XDG data (Linux) runner folders
+    // (fixed sentinels only; never crawls all of LocalAppData / home)
     if opts.include_local_appdata {
+        let mut app_data_roots: Vec<PathBuf> = Vec::new();
         if let Some(local_app) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+            app_data_roots.push(local_app);
+        }
+        #[cfg(not(windows))]
+        {
+            if let Some(xdg) = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from) {
+                if !xdg.as_os_str().is_empty() {
+                    app_data_roots.push(xdg);
+                }
+            } else if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+                app_data_roots.push(home.join(".local/share"));
+            }
+        }
+        for local_app in app_data_roots {
             for rel in ["vodka", "vodka-rdna", "CNF-Larp-Community", "LarpCity", "Hustler"] {
                 let d = local_app.join(rel);
                 if d.is_dir() {

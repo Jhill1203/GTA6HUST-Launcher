@@ -22,17 +22,23 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
+#[cfg(windows)]
 use std::os::windows::io::AsRawHandle;
+#[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use walkdir::WalkDir;
+#[cfg(windows)]
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
+#[cfg(windows)]
 use windows::Win32::System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW};
 
+#[cfg(windows)]
 const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+#[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// Minimal verified Hustler built-in KBM config written ONLY to `.launcher/safe-bindings.ini`
@@ -472,8 +478,8 @@ pub fn play(params: Value, ctx: &AppContext) -> ApiResult<Value> {
     rotate_play_log(&spec.logs_dir)?;
     let play_log_path = spec.logs_dir.join("play.log");
 
-    let mut cmd = Command::new(&spec.executable);
-    cmd.args(&spec.args).current_dir(&spec.working_dir);
+    let mut cmd = build_os_launch_command(&spec.executable, &spec.args, &child_env, &ctx.paths)?;
+    cmd.current_dir(&spec.working_dir);
     // Strip ALL inherited `LARP_*` vars before setting exact parity env
     for (k, _) in std::env::vars_os() {
         if k.to_string_lossy()
@@ -489,6 +495,7 @@ pub fn play(params: Value, ctx: &AppContext) -> ApiResult<Value> {
 
     let spawn_res = if spec.interactive_console {
         // Interactive `.cmd`/`.bat` scripts launch in a visible console so `set /p` never hangs (#35.4).
+        #[cfg(windows)]
         cmd.creation_flags(CREATE_NEW_CONSOLE);
         cmd.spawn()
     } else {
@@ -603,6 +610,52 @@ pub fn play(params: Value, ctx: &AppContext) -> ApiResult<Value> {
     }))
 }
 
+#[cfg(windows)]
+fn build_os_launch_command(
+    executable: &Path,
+    args: &[String],
+    _child_env: &BTreeMap<String, String>,
+    _paths: &LauncherPaths,
+) -> ApiResult<Command> {
+    let mut cmd = Command::new(executable);
+    cmd.args(args);
+    Ok(cmd)
+}
+
+#[cfg(not(windows))]
+fn build_os_launch_command(
+    executable: &Path,
+    args: &[String],
+    child_env: &BTreeMap<String, String>,
+    paths: &LauncherPaths,
+) -> ApiResult<Command> {
+    if !crate::core::linux_compat::is_windows_executable_path(executable) {
+        let mut cmd = Command::new(executable);
+        cmd.args(args);
+        return Ok(cmd);
+    }
+    let runtime = crate::core::linux_compat::detect_windows_compat_runtime(Some(child_env))
+        .ok_or_else(|| {
+            ApiError::preflight(format!(
+                "Cannot launch Windows executable {} on Linux without Proton (Steam / umu-run) or Wine. Install Steam Proton, umu-run, or Wine, or set GTA6HUST_PROTON / WINE.",
+                executable.display()
+            ))
+        })?;
+    let wineprefix = paths.wineprefix_dir();
+    let _ = std::fs::create_dir_all(&wineprefix);
+    let (host_exe, host_args, extra_env) =
+        crate::core::linux_compat::build_compat_command(&runtime, executable, args, &wineprefix);
+    let mut cmd = Command::new(host_exe);
+    cmd.args(host_args);
+    for (k, v) in extra_env {
+        if !child_env.contains_key(&k) && std::env::var_os(&k).is_none() {
+            cmd.env(k, v);
+        }
+    }
+    Ok(cmd)
+}
+
+#[cfg(windows)]
 pub fn open_play_cmd_setup(ctx: &AppContext) -> ApiResult<Value> {
     if ctx.locks.is_game_running() {
         return Err(ApiError::locked(
@@ -625,8 +678,46 @@ pub fn open_play_cmd_setup(ctx: &AppContext) -> ApiResult<Value> {
     Ok(json!({ "opened": true }))
 }
 
+#[cfg(not(windows))]
+pub fn open_play_cmd_setup(ctx: &AppContext) -> ApiResult<Value> {
+    if ctx.locks.is_game_running() {
+        return Err(ApiError::locked(
+            "Cannot open setup terminal while the game is running.",
+        ));
+    }
+    let play_sh = ctx.paths.root().join("PLAY.sh");
+    if !play_sh.is_file() {
+        return Err(ApiError::validation(
+            "PLAY.cmd is a Windows batch script. Use the built-in Setup / Repair wizard natively on Linux, or provide PLAY.sh.",
+        ));
+    }
+    for (term, flag) in [
+        ("x-terminal-emulator", "-e"),
+        ("konsole", "-e"),
+        ("gnome-terminal", "--"),
+        ("xfce4-terminal", "-x"),
+        ("kitty", "--"),
+        ("alacritty", "-e"),
+    ] {
+        if Command::new(term)
+            .args([flag, "/bin/sh", &play_sh.display().to_string(), "setup"])
+            .current_dir(ctx.paths.root())
+            .spawn()
+            .is_ok()
+        {
+            return Ok(json!({ "opened": true }));
+        }
+    }
+    Err(ApiError::io(
+        "No Linux terminal emulator found in PATH to open PLAY.sh setup.",
+    ))
+}
+
+#[cfg(windows)]
 struct JobGuard(HANDLE);
+#[cfg(windows)]
 unsafe impl Send for JobGuard {}
+#[cfg(windows)]
 impl Drop for JobGuard {
     fn drop(&mut self) {
         unsafe {
@@ -635,8 +726,12 @@ impl Drop for JobGuard {
     }
 }
 
+#[cfg(not(windows))]
+struct JobGuard;
+
 /// Assigns child process to a Win32 Job Object (without KILL_ON_JOB_CLOSE so the game
 /// stays alive if the launcher is closed) to track lifetime cleanly.
+#[cfg(windows)]
 fn attach_to_job_object(child: &std::process::Child) -> Option<JobGuard> {
     unsafe {
         let job = CreateJobObjectW(None, None).ok()?;
@@ -647,6 +742,11 @@ fn attach_to_job_object(child: &std::process::Child) -> Option<JobGuard> {
         }
         Some(JobGuard(job))
     }
+}
+
+#[cfg(not(windows))]
+fn attach_to_job_object(_child: &std::process::Child) -> Option<JobGuard> {
+    Some(JobGuard)
 }
 
 fn spawn_log_tee_threads(
@@ -811,7 +911,16 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Helper used by `setup.rs` for non-game utility processes.
+/// Applies hidden-console creation flags on Windows (no-op on Linux/POSIX).
+pub fn configure_background_command(cmd: &mut Command) {
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    #[cfg(not(windows))]
+    let _ = cmd;
+}
+
+/// Helper used by Windows callers for non-game utility processes.
+#[cfg(windows)]
 pub fn no_window_flag() -> u32 {
     CREATE_NO_WINDOW
 }

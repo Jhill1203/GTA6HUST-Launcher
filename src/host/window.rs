@@ -1,15 +1,22 @@
 use crate::core::paths::LauncherPaths;
 use crossbeam_channel::Sender;
+#[cfg(windows)]
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+#[cfg(windows)]
 use std::ffi::c_void;
 use std::path::Path;
 use std::sync::Arc;
+#[cfg(windows)]
 use windows::Win32::Foundation::{HWND, POINT, RECT};
+#[cfg(windows)]
 use windows::Win32::Graphics::Dwm::{DWMWINDOWATTRIBUTE, DwmSetWindowAttribute};
+#[cfg(windows)]
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
 };
+#[cfg(windows)]
 use windows::Win32::UI::HiDpi::GetDpiForSystem;
+#[cfg(windows)]
 use windows_core::BOOL;
 
 pub const MIN_LOGICAL_WIDTH: f32 = 1280.0;
@@ -17,13 +24,18 @@ pub const MIN_LOGICAL_HEIGHT: f32 = 800.0;
 pub const DEFAULT_LOGICAL_WIDTH: f32 = 1360.0;
 pub const DEFAULT_LOGICAL_HEIGHT: f32 = 860.0;
 
+#[cfg(windows)]
 const DWMWA_USE_IMMERSIVE_DARK_MODE: DWMWINDOWATTRIBUTE = DWMWINDOWATTRIBUTE(20);
+#[cfg(windows)]
 const DWMWA_CAPTION_COLOR: DWMWINDOWATTRIBUTE = DWMWINDOWATTRIBUTE(35);
+#[cfg(windows)]
 const DWMWA_TEXT_COLOR: DWMWINDOWATTRIBUTE = DWMWINDOWATTRIBUTE(36);
 
 /// GTA VI Vice-Noir rail `#130D21` in Win32 `COLORREF` (`0x00BBGGRR`).
+#[cfg(windows)]
 const CAPTION_COLOR_VICE_NOIR: u32 = 0x0021_0D13;
 /// High-contrast pale lavender-white `#F8F2FF` in Win32 `COLORREF` (`0x00BBGGRR`).
+#[cfg(windows)]
 const CAPTION_TEXT_COLOR: u32 = 0x00FF_F2F8;
 
 pub struct CoverArtLoaded {
@@ -34,7 +46,8 @@ pub struct CoverArtLoaded {
     pub window_icon: Option<egui::IconData>,
 }
 
-/// Extract the Win32 `HWND` from an `eframe::Frame` using `raw-window-handle`.
+/// Extract the Win32 `HWND` from an `eframe::Frame` using `raw-window-handle` (returns `None` on Linux).
+#[cfg(windows)]
 pub fn extract_hwnd_from_frame(frame: &eframe::Frame) -> Option<isize> {
     let handle = frame.window_handle().ok()?;
     match handle.as_raw() {
@@ -43,7 +56,14 @@ pub fn extract_hwnd_from_frame(frame: &eframe::Frame) -> Option<isize> {
     }
 }
 
-/// Apply native Windows 11 dark mode and Vice-Noir `#130D21` titlebar caption tinting.
+#[cfg(not(windows))]
+pub fn extract_hwnd_from_frame(_frame: &eframe::Frame) -> Option<isize> {
+    None
+}
+
+/// Apply native Windows 11 dark mode and Vice-Noir `#130D21` titlebar caption tinting
+/// (no-op on Linux where compositor/desktop theme manages native window decorations).
+#[cfg(windows)]
 pub fn apply_dark_vice_titlebar_hwnd(hwnd_raw: isize) {
     if hwnd_raw == 0 {
         return;
@@ -76,7 +96,11 @@ pub fn apply_dark_vice_titlebar_hwnd(hwnd_raw: isize) {
     }
 }
 
+#[cfg(not(windows))]
+pub fn apply_dark_vice_titlebar_hwnd(_hwnd_raw: isize) {}
+
 /// Clamp default logical window size (`1360x860`) to the primary monitor's DPI-adjusted work area.
+#[cfg(windows)]
 pub fn clamp_initial_size_for_primary_monitor(desired_w: f32, desired_h: f32) -> [f32; 2] {
     unsafe {
         let hmon = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
@@ -91,6 +115,25 @@ pub fn clamp_initial_size_for_primary_monitor(desired_w: f32, desired_h: f32) ->
             let scale = (dpi / 96.0).max(0.5);
             let work_w = ((info.rcWork.right - info.rcWork.left) as f32) / scale;
             let work_h = ((info.rcWork.bottom - info.rcWork.top) as f32) / scale;
+            let w = desired_w.min((work_w - 32.0).max(960.0));
+            let h = desired_h.min((work_h - 48.0).max(640.0));
+            return [w, h];
+        }
+    }
+    [desired_w, desired_h]
+}
+
+#[cfg(not(windows))]
+pub fn clamp_initial_size_for_primary_monitor(desired_w: f32, desired_h: f32) -> [f32; 2] {
+    let monitors = crate::services::monitors::enumerate_monitors(0);
+    if let Some(primary) = monitors
+        .iter()
+        .find(|m| m.is_primary)
+        .or_else(|| monitors.first())
+    {
+        if primary.work_width > 0 && primary.work_height > 0 {
+            let work_w = primary.work_width as f32;
+            let work_h = primary.work_height as f32;
             let w = desired_w.min((work_w - 32.0).max(960.0));
             let h = desired_h.min((work_h - 48.0).max(640.0));
             return [w, h];
@@ -157,8 +200,10 @@ pub fn extract_window_icon_from_ico(ico_bytes: &[u8]) -> Option<egui::IconData> 
     })
 }
 
-/// Register authentic Windows 11 typography (`Segoe UI`, `Segoe UI Semibold`,
-/// `Cascadia Mono` / `Consolas`) with `egui`'s default fallback preserved for glyphs.
+/// Register native OS typography (Windows: `Segoe UI` + `Cascadia Mono`/`Consolas`;
+/// Linux: `Inter`/`Noto Sans`/`Ubuntu`/`DejaVu Sans` + `JetBrains Mono`/`DejaVu Sans Mono`)
+/// with `egui`'s default fallback preserved for glyphs.
+#[cfg(windows)]
 pub fn register_windows_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
 
@@ -225,6 +270,112 @@ pub fn register_windows_fonts(ctx: &egui::Context) {
             .entry(egui::FontFamily::Monospace)
             .or_default()
             .insert(0, "win_mono".to_owned());
+    }
+
+    ctx.set_fonts(fonts);
+}
+
+#[cfg(not(windows))]
+pub fn register_windows_fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+
+    let mut search_roots = vec![
+        std::path::PathBuf::from("/usr/share/fonts"),
+        std::path::PathBuf::from("/usr/local/share/fonts"),
+    ];
+    if let Some(home) = std::env::var_os("HOME") {
+        search_roots.push(std::path::PathBuf::from(home).join(".local/share/fonts"));
+    }
+
+    let load_linux_font = |rel_candidates: &[&str]| -> Option<Vec<u8>> {
+        for root in &search_roots {
+            for rel in rel_candidates {
+                let p = root.join(rel);
+                if let Ok(bytes) = std::fs::read(&p) {
+                    return Some(bytes);
+                }
+            }
+        }
+        None
+    };
+
+    if let Some(regular) = load_linux_font(&[
+        "truetype/inter/Inter-Regular.ttf",
+        "inter/Inter-Regular.ttf",
+        "truetype/noto/NotoSans-Regular.ttf",
+        "noto/NotoSans-Regular.ttf",
+        "truetype/ubuntu/Ubuntu-R.ttf",
+        "ubuntu/Ubuntu-R.ttf",
+        "truetype/liberation/LiberationSans-Regular.ttf",
+        "truetype/dejavu/DejaVuSans.ttf",
+        "TTF/DejaVuSans.ttf",
+    ]) {
+        fonts.font_data.insert(
+            "linux_sans".to_owned(),
+            Arc::new(egui::FontData::from_owned(regular)),
+        );
+        fonts
+            .families
+            .entry(egui::FontFamily::Proportional)
+            .or_default()
+            .insert(0, "linux_sans".to_owned());
+    }
+
+    if let Some(semibold) = load_linux_font(&[
+        "truetype/inter/Inter-SemiBold.ttf",
+        "inter/Inter-SemiBold.ttf",
+        "truetype/noto/NotoSans-SemiBold.ttf",
+        "truetype/noto/NotoSans-Bold.ttf",
+        "noto/NotoSans-Bold.ttf",
+        "truetype/ubuntu/Ubuntu-M.ttf",
+        "truetype/ubuntu/Ubuntu-B.ttf",
+        "truetype/liberation/LiberationSans-Bold.ttf",
+        "truetype/dejavu/DejaVuSans-Bold.ttf",
+        "TTF/DejaVuSans-Bold.ttf",
+    ]) {
+        fonts.font_data.insert(
+            "linux_semibold".to_owned(),
+            Arc::new(egui::FontData::from_owned(semibold)),
+        );
+        let mut semibold_chain = vec!["linux_semibold".to_owned()];
+        if let Some(prop) = fonts.families.get(&egui::FontFamily::Proportional) {
+            for f in prop {
+                if f != "linux_semibold" {
+                    semibold_chain.push(f.clone());
+                }
+            }
+        }
+        fonts
+            .families
+            .insert(egui::FontFamily::Name("semibold".into()), semibold_chain);
+    } else {
+        let fallback = fonts
+            .families
+            .get(&egui::FontFamily::Proportional)
+            .cloned()
+            .unwrap_or_default();
+        fonts
+            .families
+            .insert(egui::FontFamily::Name("semibold".into()), fallback);
+    }
+
+    if let Some(mono) = load_linux_font(&[
+        "truetype/jetbrains-mono/JetBrainsMono-Regular.ttf",
+        "jetbrains-mono/JetBrainsMono-Regular.ttf",
+        "truetype/ubuntu/UbuntuMono-R.ttf",
+        "truetype/liberation/LiberationMono-Regular.ttf",
+        "truetype/dejavu/DejaVuSansMono.ttf",
+        "TTF/DejaVuSansMono.ttf",
+    ]) {
+        fonts.font_data.insert(
+            "linux_mono".to_owned(),
+            Arc::new(egui::FontData::from_owned(mono)),
+        );
+        fonts
+            .families
+            .entry(egui::FontFamily::Monospace)
+            .or_default()
+            .insert(0, "linux_mono".to_owned());
     }
 
     ctx.set_fonts(fonts);

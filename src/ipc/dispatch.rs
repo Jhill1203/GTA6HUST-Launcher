@@ -206,26 +206,7 @@ fn handle_app(op: &str, params: Value, ctx: &AppContext) -> ApiResult<Value> {
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| ApiError::validation("Missing `path`"))?;
             let resolved = resolve_safe_open_path(&ctx.paths, raw_path)?;
-            if resolved.is_file() {
-                let arg = format!("/select,{}", resolved.display());
-                std::process::Command::new("explorer.exe")
-                    .arg(arg)
-                    .spawn()
-                    .map_err(|e| ApiError::io(format!("Failed to open Explorer: {e}")))?;
-            } else {
-                let target = if resolved.is_dir() {
-                    resolved
-                } else {
-                    resolved
-                        .parent()
-                        .map(|p| p.to_path_buf())
-                        .unwrap_or_else(|| ctx.paths.root().to_path_buf())
-                };
-                std::process::Command::new("explorer.exe")
-                    .arg(target)
-                    .spawn()
-                    .map_err(|e| ApiError::io(format!("Failed to open Explorer: {e}")))?;
-            }
+            reveal_path_in_file_manager(&resolved, ctx.paths.root())?;
             Ok(json!({ "opened": true }))
         }
         "open_path" => {
@@ -234,15 +215,41 @@ fn handle_app(op: &str, params: Value, ctx: &AppContext) -> ApiResult<Value> {
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| ApiError::validation("Missing `path`"))?;
             let resolved = resolve_safe_open_path(&ctx.paths, raw_path)?;
-            // Never allow open_path to execute binaries/batch files; only folders/text/logs/docs.
+            // Never allow open_path to execute binaries/scripts; only folders/text/logs/docs.
             if resolved.is_file() {
                 if let Some(ext) = resolved.extension().and_then(|e| e.to_str()) {
-                    let blocked = ["exe", "cmd", "bat", "ps1", "vbs", "msi", "dll", "asi", "com"];
+                    let blocked = [
+                        "exe", "cmd", "bat", "ps1", "vbs", "msi", "dll", "asi", "com", "sh",
+                        "bash", "zsh", "fish", "appimage", "desktop", "run", "so", "py", "pl",
+                        "rb",
+                    ];
                     if blocked.iter().any(|b| ext.eq_ignore_ascii_case(b)) {
                         return Err(ApiError::validation(format!(
                             "Refusing to shell-execute `{}` via open_path (use reveal_in_explorer)",
                             resolved.display()
                         )));
+                    }
+                }
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let safe_doc_ext = resolved
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        .is_some_and(|ext| {
+                            ["txt", "log", "ini", "json", "md", "cfg", "toml", "yaml", "yml", "png", "jpg", "jpeg"]
+                                .iter()
+                                .any(|ok| ext.eq_ignore_ascii_case(ok))
+                        });
+                    if !safe_doc_ext {
+                        if let Ok(meta) = std::fs::metadata(&resolved) {
+                            if (meta.permissions().mode() & 0o111) != 0 {
+                                return Err(ApiError::validation(format!(
+                                    "Refusing to execute binary `{}` via open_path (use reveal_in_explorer)",
+                                    resolved.display()
+                                )));
+                            }
+                        }
                     }
                 }
             }
@@ -306,6 +313,57 @@ fn read_vise_bundle_version(paths: &LauncherPaths) -> Option<String> {
         .map(|s| s.to_string())
 }
 
+#[cfg(windows)]
+fn reveal_path_in_file_manager(resolved: &Path, fallback_root: &Path) -> ApiResult<()> {
+    if resolved.is_file() {
+        let arg = format!("/select,{}", resolved.display());
+        std::process::Command::new("explorer.exe")
+            .arg(arg)
+            .spawn()
+            .map_err(|e| ApiError::io(format!("Failed to open Explorer: {e}")))?;
+    } else {
+        let target = if resolved.is_dir() {
+            resolved.to_path_buf()
+        } else {
+            resolved
+                .parent()
+                .map(|p| p.to_path_buf())
+                .unwrap_or_else(|| fallback_root.to_path_buf())
+        };
+        std::process::Command::new("explorer.exe")
+            .arg(target)
+            .spawn()
+            .map_err(|e| ApiError::io(format!("Failed to open Explorer: {e}")))?;
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn reveal_path_in_file_manager(resolved: &Path, fallback_root: &Path) -> ApiResult<()> {
+    let dir_target = if resolved.is_dir() {
+        resolved.to_path_buf()
+    } else {
+        resolved
+            .parent()
+            .map(|p| p.to_path_buf())
+            .unwrap_or_else(|| fallback_root.to_path_buf())
+    };
+    std::process::Command::new("xdg-open")
+        .arg(&dir_target)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| {
+            ApiError::io(format!(
+                "Failed to open folder {} via xdg-open: {e}",
+                dir_target.display()
+            ))
+        })?;
+    Ok(())
+}
+
+#[cfg(windows)]
 fn shell_open_path(path: &Path) -> ApiResult<()> {
     use std::os::windows::ffi::OsStrExt;
     use windows::Win32::UI::Shell::ShellExecuteW;
@@ -337,6 +395,18 @@ fn shell_open_path(path: &Path) -> ApiResult<()> {
     } else {
         Ok(())
     }
+}
+
+#[cfg(not(windows))]
+fn shell_open_path(path: &Path) -> ApiResult<()> {
+    std::process::Command::new("xdg-open")
+        .arg(path)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| ApiError::io(format!("xdg-open failed opening {}: {e}", path.display())))?;
+    Ok(())
 }
 
 #[cfg(test)]

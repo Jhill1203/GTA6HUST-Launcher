@@ -3,20 +3,22 @@ use crate::core::locks::{GameRunState, LockHolder, SelfManagedRun};
 use crate::core::paths::{LauncherPaths, canonical_or_normalized};
 use crate::ipc::dispatch::AppContext;
 use crate::ipc::protocol::{ApiError, ApiResult, EventEmitter};
-use crate::services::launcher::runner::no_window_flag;
+use crate::services::launcher::runner::configure_background_command;
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::Read;
+#[cfg(windows)]
 use std::os::windows::io::AsRawHandle;
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use walkdir::WalkDir;
+#[cfg(windows)]
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
+#[cfg(windows)]
 use windows::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
@@ -52,10 +54,14 @@ impl RebuildMode {
     }
 }
 
+#[cfg(windows)]
 struct ShaderJobHandle(HANDLE);
+#[cfg(windows)]
 unsafe impl Send for ShaderJobHandle {}
+#[cfg(windows)]
 unsafe impl Sync for ShaderJobHandle {}
 
+#[cfg(windows)]
 impl ShaderJobHandle {
     fn terminate(&self) {
         unsafe {
@@ -64,10 +70,31 @@ impl ShaderJobHandle {
     }
 }
 
+#[cfg(windows)]
 impl Drop for ShaderJobHandle {
     fn drop(&mut self) {
         unsafe {
             let _ = CloseHandle(self.0);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+struct ShaderJobHandle {
+    #[cfg(target_os = "linux")]
+    pgid: libc::pid_t,
+}
+
+#[cfg(not(windows))]
+impl ShaderJobHandle {
+    fn terminate(&self) {
+        #[cfg(target_os = "linux")]
+        if self.pgid > 0 {
+            unsafe {
+                // Terminate the entire shader compiler POSIX process group cleanly.
+                let _ = libc::kill(-self.pgid, libc::SIGTERM);
+                let _ = libc::kill(-self.pgid, libc::SIGKILL);
+            }
         }
     }
 }
@@ -790,24 +817,22 @@ fn rebuild_impl(
             c.args(&maker_args);
             c
         } else {
-            let mut c = Command::new(&maker_exe);
-            c.args(&maker_args);
-            c
+            build_shader_command(&maker_exe, &maker_args, paths)?
         };
 
-        let mut child = cmd
-            .current_dir(paths.root())
+        cmd.current_dir(paths.root())
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .creation_flags(no_window_flag())
-            .spawn()
-            .map_err(|e| {
-                ApiError::io(format!(
-                    "Failed to start {}: {e}",
-                    maker_exe.display()
-                ))
-            })?;
+            .stderr(Stdio::piped());
+        configure_background_command(&mut cmd);
+        configure_shader_process_group(&mut cmd);
+
+        let mut child = cmd.spawn().map_err(|e| {
+            ApiError::io(format!(
+                "Failed to start {}: {e}",
+                maker_exe.display()
+            ))
+        })?;
 
         let child_pid = child.id();
         let job_handle = attach_kill_on_close_job(&child);
@@ -1231,6 +1256,66 @@ fn cleanup_backup_on_success(paths: &LauncherPaths, active: &ActiveShaderBuild) 
     removed
 }
 
+#[cfg(windows)]
+fn build_shader_command(
+    maker_exe: &Path,
+    maker_args: &[String],
+    _paths: &LauncherPaths,
+) -> ApiResult<Command> {
+    let mut c = Command::new(maker_exe);
+    c.args(maker_args);
+    Ok(c)
+}
+
+#[cfg(not(windows))]
+fn build_shader_command(
+    maker_exe: &Path,
+    maker_args: &[String],
+    paths: &LauncherPaths,
+) -> ApiResult<Command> {
+    if !crate::core::linux_compat::is_windows_executable_path(maker_exe) {
+        let mut c = Command::new(maker_exe);
+        c.args(maker_args);
+        return Ok(c);
+    }
+    let runtime = crate::core::linux_compat::detect_windows_compat_runtime(None).ok_or_else(|| {
+        ApiError::preflight(format!(
+            "Cannot execute {} on Linux without Proton (Steam / umu-run) or Wine.",
+            maker_exe.display()
+        ))
+    })?;
+    let wineprefix = paths.wineprefix_dir();
+    let _ = std::fs::create_dir_all(&wineprefix);
+    let (host_exe, host_args, extra_env) =
+        crate::core::linux_compat::build_compat_command(&runtime, maker_exe, maker_args, &wineprefix);
+    let mut c = Command::new(host_exe);
+    c.args(host_args);
+    for (k, v) in extra_env {
+        if std::env::var_os(&k).is_none() {
+            c.env(k, v);
+        }
+    }
+    Ok(c)
+}
+
+fn configure_shader_process_group(cmd: &mut Command) {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::process::CommandExt;
+        unsafe {
+            cmd.pre_exec(|| {
+                if libc::setpgid(0, 0) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = cmd;
+}
+
+#[cfg(windows)]
 fn attach_kill_on_close_job(child: &Child) -> Option<ShaderJobHandle> {
     unsafe {
         let job = CreateJobObjectW(None, None).ok()?;
@@ -1248,6 +1333,21 @@ fn attach_kill_on_close_job(child: &Child) -> Option<ShaderJobHandle> {
             return None;
         }
         Some(ShaderJobHandle(job))
+    }
+}
+
+#[cfg(not(windows))]
+fn attach_kill_on_close_job(child: &Child) -> Option<ShaderJobHandle> {
+    #[cfg(target_os = "linux")]
+    {
+        Some(ShaderJobHandle {
+            pgid: child.id() as libc::pid_t,
+        })
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = child;
+        Some(ShaderJobHandle {})
     }
 }
 
@@ -1694,16 +1794,37 @@ mod tests {
         );
 
         // 1. Mock script that fails mid-build -> must restore render.pack & render.pack.txt!
-        let fail_script = tmp.path().join("mock_fail.cmd");
-        std::fs::write(
-            &fail_script,
-            "@echo off\r\n\
-             echo Looking for the graphics programs in your copy of the game...\r\n\
-             echo   512 programs found.\r\n\
-             echo   256 of 512 programs (50%%), about 1 minute left\r\n\
-             exit /b 1\r\n",
-        )
-        .unwrap();
+        #[cfg(windows)]
+        let (fail_exe, fail_args) = {
+            let fail_script = tmp.path().join("mock_fail.cmd");
+            std::fs::write(
+                &fail_script,
+                "@echo off\r\n\
+                 echo Looking for the graphics programs in your copy of the game...\r\n\
+                 echo   512 programs found.\r\n\
+                 echo   256 of 512 programs (50%%), about 1 minute left\r\n\
+                 exit /b 1\r\n",
+            )
+            .unwrap();
+            (
+                PathBuf::from("cmd.exe"),
+                vec!["/c".into(), fail_script.display().to_string()],
+            )
+        };
+        #[cfg(not(windows))]
+        let (fail_exe, fail_args) = {
+            let fail_script = tmp.path().join("mock_fail.sh");
+            std::fs::write(
+                &fail_script,
+                "#!/bin/sh\n\
+                 echo 'Looking for the graphics programs in your copy of the game...'\n\
+                 echo '  512 programs found.'\n\
+                 echo '  256 of 512 programs (50%), about 1 minute left'\n\
+                 exit 1\n",
+            )
+            .unwrap();
+            (PathBuf::from("/bin/sh"), vec![fail_script.display().to_string()])
+        };
 
         let err = rebuild_with_mock_command(
             json!({
@@ -1713,8 +1834,8 @@ mod tests {
                 "backup_existing_pack": true,
             }),
             &ctx,
-            PathBuf::from("cmd.exe"),
-            vec!["/c".into(), fail_script.display().to_string()],
+            fail_exe,
+            fail_args,
         )
         .unwrap_err();
         assert_eq!(err.code, ErrorCode::Io);
@@ -1732,26 +1853,55 @@ mod tests {
         assert_eq!(ctx.locks.snapshot().state, GameRunState::Idle);
 
         // 2. Mock script that writes a new render.pack and succeeds -> removes .bak!
-        let ok_script = tmp.path().join("mock_ok.cmd");
         let pack_out = root.join("bin").join("render.pack");
         let txt_out = root.join("bin").join("render.pack.txt");
-        std::fs::write(
-            &ok_script,
-            format!(
-                "@echo off\r\n\
-                 echo Looking for the graphics programs in your copy of the game...\r\n\
-                 echo   512 programs found.\r\n\
-                 echo   256 of 512 programs (50%%), about 1 minute left\r\n\
-                 echo Putting the pack together...\r\n\
-                 echo NEW_PACK_V2>\"{}\"\r\n\
-                 echo programs deadbeef amd false nvidia true>\"{}\"\r\n\
-                 echo Done: 512 PC programs in bin\\render.pack\r\n\
-                 exit /b 0\r\n",
-                pack_out.display(),
-                txt_out.display()
-            ),
-        )
-        .unwrap();
+        #[cfg(windows)]
+        let (ok_exe, ok_args) = {
+            let ok_script = tmp.path().join("mock_ok.cmd");
+            std::fs::write(
+                &ok_script,
+                format!(
+                    "@echo off\r\n\
+                     echo Looking for the graphics programs in your copy of the game...\r\n\
+                     echo   512 programs found.\r\n\
+                     echo   256 of 512 programs (50%%), about 1 minute left\r\n\
+                     echo Putting the pack together...\r\n\
+                     echo NEW_PACK_V2>\"{}\"\r\n\
+                     echo programs deadbeef amd false nvidia true>\"{}\"\r\n\
+                     echo Done: 512 PC programs in bin\\render.pack\r\n\
+                     exit /b 0\r\n",
+                    pack_out.display(),
+                    txt_out.display()
+                ),
+            )
+            .unwrap();
+            (
+                PathBuf::from("cmd.exe"),
+                vec!["/c".into(), ok_script.display().to_string()],
+            )
+        };
+        #[cfg(not(windows))]
+        let (ok_exe, ok_args) = {
+            let ok_script = tmp.path().join("mock_ok.sh");
+            std::fs::write(
+                &ok_script,
+                format!(
+                    "#!/bin/sh\n\
+                     echo 'Looking for the graphics programs in your copy of the game...'\n\
+                     echo '  512 programs found.'\n\
+                     echo '  256 of 512 programs (50%), about 1 minute left'\n\
+                     echo 'Putting the pack together...'\n\
+                     echo NEW_PACK_V2 > \"{}\"\n\
+                     echo 'programs deadbeef amd false nvidia true' > \"{}\"\n\
+                     echo 'Done: 512 PC programs in bin/render.pack'\n\
+                     exit 0\n",
+                    pack_out.display(),
+                    txt_out.display()
+                ),
+            )
+            .unwrap();
+            (PathBuf::from("/bin/sh"), vec![ok_script.display().to_string()])
+        };
 
         let res = rebuild_with_mock_command(
             json!({
@@ -1761,8 +1911,8 @@ mod tests {
                 "backup_existing_pack": true,
             }),
             &ctx,
-            PathBuf::from("cmd.exe"),
-            vec!["/c".into(), ok_script.display().to_string()],
+            ok_exe,
+            ok_args,
         )
         .unwrap();
         assert_eq!(res["ok"], true);
@@ -1799,20 +1949,40 @@ mod tests {
         let (tmp, root, _game) = make_test_layout();
         let ctx = Arc::new(AppContext::new_for_test(root.clone()));
 
-        // Mock long-running script using ping delay so we can cancel mid-flight cleanly
-        let slow_script = tmp.path().join("mock_slow.cmd");
-        std::fs::write(
-            &slow_script,
-            "@echo off\r\n\
-             echo Looking for the graphics programs in your copy of the game...\r\n\
-             echo   1024 programs found.\r\n\
-             ping -n 15 127.0.0.1 >nul\r\n\
-             exit /b 0\r\n",
-        )
-        .unwrap();
+        // Mock long-running script so we can cancel mid-flight cleanly
+        #[cfg(windows)]
+        let (slow_exe, slow_args) = {
+            let slow_script = tmp.path().join("mock_slow.cmd");
+            std::fs::write(
+                &slow_script,
+                "@echo off\r\n\
+                 echo Looking for the graphics programs in your copy of the game...\r\n\
+                 echo   1024 programs found.\r\n\
+                 ping -n 15 127.0.0.1 >nul\r\n\
+                 exit /b 0\r\n",
+            )
+            .unwrap();
+            (
+                PathBuf::from("cmd.exe"),
+                vec!["/c".into(), slow_script.display().to_string()],
+            )
+        };
+        #[cfg(not(windows))]
+        let (slow_exe, slow_args) = {
+            let slow_script = tmp.path().join("mock_slow.sh");
+            std::fs::write(
+                &slow_script,
+                "#!/bin/sh\n\
+                 echo 'Looking for the graphics programs in your copy of the game...'\n\
+                 echo '  1024 programs found.'\n\
+                 sleep 15\n\
+                 exit 0\n",
+            )
+            .unwrap();
+            (PathBuf::from("/bin/sh"), vec![slow_script.display().to_string()])
+        };
 
         let ctx_bg = Arc::clone(&ctx);
-        let script_bg = slow_script.clone();
         let handle = std::thread::spawn(move || {
             rebuild_with_mock_command(
                 json!({
@@ -1822,8 +1992,8 @@ mod tests {
                     "backup_existing_pack": true,
                 }),
                 &ctx_bg,
-                PathBuf::from("cmd.exe"),
-                vec!["/c".into(), script_bg.display().to_string()],
+                slow_exe,
+                slow_args,
             )
         });
 

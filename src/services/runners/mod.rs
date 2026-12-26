@@ -383,7 +383,11 @@ fn wrap_script_command(
         .map(|e| e.to_string_lossy().to_ascii_lowercase())
         .unwrap_or_default();
 
-    if ext == "ps1" {
+    if ext == "sh" {
+        let mut args = vec![script_path.display().to_string()];
+        args.append(&mut extra_args);
+        (PathBuf::from("/bin/sh"), args, false)
+    } else if ext == "ps1" {
         let ps = resolve_powershell_exe();
         let mut args = vec![
             "-NoProfile".to_string(),
