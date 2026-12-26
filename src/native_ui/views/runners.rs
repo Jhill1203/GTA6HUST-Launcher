@@ -473,6 +473,13 @@ impl LauncherView for RunnersView {
         self.trigger_list(state, self.loaded);
     }
 
+    fn on_leave(&mut self, _state: &mut SharedAppState) {
+        if self.editor.is_none() {
+            self.inspect = None;
+            self.remove_confirm = None;
+        }
+    }
+
     fn on_event(&mut self, event: &str, payload: &Value, state: &mut SharedAppState) {
         if event == "runners_changed" {
             if let Some(id) = payload.get("active_runner_id").and_then(|v| v.as_str()) {

@@ -65,6 +65,12 @@ pub struct DiagnosticsView {
     selected_source: String,
     subscribed_source: Option<String>,
     log_lines: VecDeque<String>,
+    log_severities: VecDeque<LineSeverity>,
+    log_generation: u64,
+    cached_filter_query: String,
+    cached_filter_sev: SeverityFilter,
+    cached_filter_gen: u64,
+    cached_filtered_indices: Vec<usize>,
     log_loading: bool,
     log_search: String,
     severity_filter: SeverityFilter,
@@ -99,7 +105,13 @@ impl Default for DiagnosticsView {
             log_sources: Vec::new(),
             selected_source: "play.log".to_string(),
             subscribed_source: None,
-            log_lines: VecDeque::with_capacity(1024),
+            log_lines: VecDeque::new(),
+            log_severities: VecDeque::new(),
+            log_generation: 0,
+            cached_filter_query: String::new(),
+            cached_filter_sev: SeverityFilter::All,
+            cached_filter_gen: u64::MAX,
+            cached_filtered_indices: Vec::new(),
             log_loading: false,
             log_search: String::new(),
             severity_filter: SeverityFilter::All,
@@ -231,32 +243,70 @@ impl DiagnosticsView {
         }
     }
 
-    fn render_logs_tab(&mut self, ui: &mut Ui, state: &mut SharedAppState) {
+    fn push_log_line(&mut self, line: String) {
+        if self.log_lines.len() >= MAX_DIAG_LOG_LINES {
+            self.log_lines.pop_front();
+            self.log_severities.pop_front();
+        }
+        let sev = classify_log_line(&line);
+        self.log_lines.push_back(line);
+        self.log_severities.push_back(sev);
+        self.log_generation = self.log_generation.wrapping_add(1);
+    }
+
+    fn clear_log_buffers(&mut self, shrink: bool) {
+        self.log_lines.clear();
+        self.log_severities.clear();
+        self.cached_filtered_indices.clear();
+        self.log_generation = self.log_generation.wrapping_add(1);
+        self.cached_filter_gen = u64::MAX;
+        if shrink {
+            self.log_lines.shrink_to_fit();
+            self.log_severities.shrink_to_fit();
+            self.cached_filtered_indices.shrink_to_fit();
+        }
+    }
+
+    fn refresh_filtered_cache(&mut self) {
         let search_low = self.log_search.trim().to_ascii_lowercase();
-        let filtered_indices: Vec<usize> = self
+        if self.cached_filter_gen == self.log_generation
+            && self.cached_filter_sev == self.severity_filter
+            && self.cached_filter_query == search_low
+        {
+            return;
+        }
+        self.cached_filtered_indices.clear();
+        for (i, (raw, &sev)) in self
             .log_lines
             .iter()
+            .zip(self.log_severities.iter())
             .enumerate()
-            .filter(|(_, raw)| {
-                let sev = classify_log_line(raw);
-                let sev_ok = match self.severity_filter {
-                    SeverityFilter::All => true,
-                    SeverityFilter::WarnAndErr => sev != LineSeverity::Info,
-                    SeverityFilter::ErrorsOnly => sev == LineSeverity::Error,
-                    SeverityFilter::Hitches => sev == LineSeverity::Hitch,
-                };
-                if !sev_ok {
-                    return false;
-                }
-                if search_low.is_empty() {
-                    return true;
-                }
-                ansi::strip_ansi_str(raw)
+        {
+            let sev_ok = match self.severity_filter {
+                SeverityFilter::All => true,
+                SeverityFilter::WarnAndErr => sev != LineSeverity::Info,
+                SeverityFilter::ErrorsOnly => sev == LineSeverity::Error,
+                SeverityFilter::Hitches => sev == LineSeverity::Hitch,
+            };
+            if !sev_ok {
+                continue;
+            }
+            if search_low.is_empty()
+                || ansi::strip_ansi_str(raw)
                     .to_ascii_lowercase()
                     .contains(&search_low)
-            })
-            .map(|(i, _)| i)
-            .collect();
+            {
+                self.cached_filtered_indices.push(i);
+            }
+        }
+        self.cached_filter_query = search_low;
+        self.cached_filter_sev = self.severity_filter;
+        self.cached_filter_gen = self.log_generation;
+    }
+
+    fn render_logs_tab(&mut self, ui: &mut Ui, state: &mut SharedAppState) {
+        self.refresh_filtered_cache();
+        let filtered_count = self.cached_filtered_indices.len();
 
         widgets::surface_card(ui, |ui| {
             ui.set_min_width(ui.available_width());
@@ -269,7 +319,7 @@ impl DiagnosticsView {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     widgets::pill_badge(
                         ui,
-                        &format!("{} / {} lines", filtered_indices.len(), self.log_lines.len()),
+                        &format!("{} / {} lines", filtered_count, self.log_lines.len()),
                         BadgeTone::Neutral,
                     );
                     if self.nul_bytes_stripped > 0 {
@@ -352,13 +402,17 @@ impl DiagnosticsView {
                 ui.checkbox(&mut self.follow_tail, "Follow Tail");
 
                 if widgets::danger_button(ui, "Jump Error").clicked() {
-                    let err_rows: Vec<usize> = filtered_indices
+                    self.refresh_filtered_cache();
+                    let err_rows: Vec<usize> = self
+                        .cached_filtered_indices
                         .iter()
                         .enumerate()
                         .filter(|(_, idx)| {
-                            self.log_lines
+                            self.log_severities
                                 .get(**idx)
-                                .is_some_and(|l| classify_log_line(l) == LineSeverity::Error)
+                                .copied()
+                                .unwrap_or(LineSeverity::Info)
+                                == LineSeverity::Error
                         })
                         .map(|(row, _)| row)
                         .collect();
@@ -377,7 +431,9 @@ impl DiagnosticsView {
                 }
 
                 if widgets::secondary_button(ui, "Copy").clicked() {
-                    let joined: String = filtered_indices
+                    self.refresh_filtered_cache();
+                    let joined: String = self
+                        .cached_filtered_indices
                         .iter()
                         .filter_map(|i| self.log_lines.get(*i))
                         .map(|l| ansi::strip_ansi_str(l))
@@ -387,7 +443,7 @@ impl DiagnosticsView {
                     state.push_toast(
                         BadgeTone::Mint,
                         "Copied to Clipboard",
-                        format!("{} log line(s) copied.", filtered_indices.len()),
+                        format!("{} log line(s) copied.", self.cached_filtered_indices.len()),
                     );
                 }
 
@@ -431,7 +487,8 @@ impl DiagnosticsView {
                         );
                         return;
                     }
-                    if filtered_indices.is_empty() {
+                    self.refresh_filtered_cache();
+                    if self.cached_filtered_indices.is_empty() {
                         ui.label(
                             RichText::new("No matching log entries.")
                                 .font(theme::font_mono(12.0))
@@ -454,12 +511,18 @@ impl DiagnosticsView {
                         );
                     }
 
-                    scroll.show_rows(ui, row_height, filtered_indices.len(), |ui, row_range| {
+                    let filtered = &self.cached_filtered_indices;
+                    let log_lines = &self.log_lines;
+                    let log_sevs = &self.log_severities;
+                    scroll.show_rows(ui, row_height, filtered.len(), |ui, row_range| {
                         ui.spacing_mut().item_spacing.y = 0.0;
                         for row_idx in row_range {
-                            let line_idx = filtered_indices[row_idx];
-                            if let Some(raw) = self.log_lines.get(line_idx) {
-                                let sev = classify_log_line(raw);
+                            let line_idx = filtered[row_idx];
+                            if let Some(raw) = log_lines.get(line_idx) {
+                                let sev = log_sevs
+                                    .get(line_idx)
+                                    .copied()
+                                    .unwrap_or(LineSeverity::Info);
                                 let default_col = match sev {
                                     LineSeverity::Error => theme::accent_crimson(),
                                     LineSeverity::Warn | LineSeverity::Hitch => theme::accent_gold(),
@@ -1329,12 +1392,22 @@ impl LauncherView for DiagnosticsView {
         }
     }
 
+    fn on_leave(&mut self, state: &mut SharedAppState) {
+        self.is_mounted = false;
+        self.tail_request_seq = self.tail_request_seq.wrapping_add(1);
+        self.unsubscribe_live_log(state);
+        self.clear_log_buffers(true);
+        self.diff_files.clear();
+        self.diff_files.shrink_to_fit();
+        self.backups.clear();
+        self.backups.shrink_to_fit();
+        self.backups_loaded = false;
+    }
+
     fn on_event(&mut self, event: &str, payload: &Value, state: &mut SharedAppState) {
         // Ensure live tail unsubscribes promptly when user navigates away from Diagnostics!
         if self.is_mounted && state.active_route != Route::Diagnostics {
-            self.is_mounted = false;
-            self.tail_request_seq = self.tail_request_seq.wrapping_add(1);
-            self.unsubscribe_live_log(state);
+            self.on_leave(state);
             return;
         }
         if event != "log_chunk"
@@ -1350,10 +1423,7 @@ impl LauncherView for DiagnosticsView {
         if let Some(arr) = payload.get("lines").and_then(|v| v.as_array()) {
             for item in arr {
                 if let Some(s) = item.as_str() {
-                    if self.log_lines.len() >= MAX_DIAG_LOG_LINES {
-                        self.log_lines.pop_front();
-                    }
-                    self.log_lines.push_back(s.to_string());
+                    self.push_log_line(s.to_string());
                 }
             }
         }
@@ -1406,14 +1476,11 @@ impl LauncherView for DiagnosticsView {
             self.log_loading = false;
             match &msg.result {
                 Ok(val) => {
-                    self.log_lines.clear();
+                    self.clear_log_buffers(false);
                     if let Some(arr) = val.get("lines").and_then(|v| v.as_array()) {
                         for item in arr {
                             if let Some(s) = item.as_str() {
-                                if self.log_lines.len() >= MAX_DIAG_LOG_LINES {
-                                    self.log_lines.pop_front();
-                                }
-                                self.log_lines.push_back(s.to_string());
+                                self.push_log_line(s.to_string());
                             }
                         }
                     }
@@ -1439,9 +1506,11 @@ impl LauncherView for DiagnosticsView {
                     }
                 }
                 Err(err) => {
-                    self.log_lines.clear();
-                    self.log_lines
-                        .push_back(format!("ERROR: Could not read {}: {}", self.selected_source, err.message));
+                    self.clear_log_buffers(false);
+                    self.push_log_line(format!(
+                        "ERROR: Could not read {}: {}",
+                        self.selected_source, err.message
+                    ));
                 }
             }
             state.view_ready_for_screenshot = true;

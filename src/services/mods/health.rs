@@ -1,11 +1,58 @@
-use crate::core::config_io::{read_text_sanitized, sha256_file};
+use crate::core::config_io::{read_text_sanitized, sanitize_text_bytes, sha256_file};
 use crate::core::ini_patch::parse_ini;
 use crate::core::paths::LauncherPaths;
 use crate::ipc::protocol::{ApiError, ApiResult};
 use crate::services::mods::registry::{FileRoot, ModRecord};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
+
+/// Hard memory ceiling per log file read by `LogCorpus::load` (2 MiB total:
+/// preserves 256 KiB head for boot/mod-load headers + 1,792 KiB tail for recent errors/hitches).
+const LOG_CORPUS_MAX_BYTES: u64 = 2 * 1024 * 1024;
+const LOG_CORPUS_HEAD_BYTES: u64 = 256 * 1024;
+const LOG_CORPUS_MAX_VISE_LINES: usize = 4_000;
+
+/// Reads a log file with a strict byte ceiling (`max_bytes`) so multi-hour 50+ MiB session
+/// logs never spike heap RAM during `mods:list` / `mods:get_details`.
+/// For oversized logs, preserves both the boot header (`head_bytes`) and recent tail.
+pub(crate) fn read_bounded_log_text(path: &Path, max_bytes: u64, head_bytes: u64) -> std::io::Result<String> {
+    let mut file = File::open(path)?;
+    let total_len = file.metadata()?.len();
+    if total_len <= max_bytes {
+        let mut raw = Vec::with_capacity(total_len as usize);
+        file.read_to_end(&mut raw)?;
+        return Ok(sanitize_text_bytes(&raw));
+    }
+
+    let head_len = head_bytes.min(max_bytes / 2) as usize;
+    let tail_len = (max_bytes as usize).saturating_sub(head_len);
+    let mut combined = Vec::with_capacity(head_len + tail_len + 1);
+
+    let mut head_buf = vec![0u8; head_len];
+    let n_head = file.read(&mut head_buf)?;
+    combined.extend_from_slice(&head_buf[..n_head]);
+    combined.push(b'\n');
+
+    if tail_len > 0 {
+        let seek_pos = total_len.saturating_sub(tail_len as u64);
+        file.seek(SeekFrom::Start(seek_pos))?;
+        let mut tail_buf = vec![0u8; tail_len];
+        let n_tail = file.read(&mut tail_buf)?;
+        // Drop potentially partial first line from tail seek
+        let slice = &tail_buf[..n_tail];
+        let start = slice
+            .iter()
+            .position(|&b| b == b'\n')
+            .map(|i| i + 1)
+            .unwrap_or(0);
+        combined.extend_from_slice(&slice[start..]);
+    }
+
+    Ok(sanitize_text_bytes(&combined))
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -67,7 +114,9 @@ impl LogCorpus {
         let mut play_failed_mods = HashMap::new();
         let mut play_no_mods_env = false;
 
-        if let Ok(text) = read_text_sanitized(&paths.play_log()) {
+        if let Ok(text) =
+            read_bounded_log_text(&paths.play_log(), LOG_CORPUS_MAX_BYTES, LOG_CORPUS_HEAD_BYTES)
+        {
             for line in text.lines() {
                 if line.contains("mods: off (LARP_NO_MODS=1)") {
                     play_no_mods_env = true;
@@ -90,7 +139,11 @@ impl LogCorpus {
         let mut vise_update_available = None;
         let mut perf_hitches: HashMap<String, u64> = HashMap::new();
 
-        if let Ok(text) = read_text_sanitized(&paths.bin_vise_log()) {
+        if let Ok(text) = read_bounded_log_text(
+            &paths.bin_vise_log(),
+            LOG_CORPUS_MAX_BYTES,
+            LOG_CORPUS_HEAD_BYTES,
+        ) {
             for line in text.lines() {
                 let t = line.trim();
                 if t.is_empty() {
@@ -126,6 +179,10 @@ impl LogCorpus {
                             }
                         }
                     }
+                }
+                if vise_lines.len() >= LOG_CORPUS_MAX_VISE_LINES {
+                    // Keep first 32 boot lines intact while sliding recent lines
+                    vise_lines.remove(32);
                 }
                 vise_lines.push(t.to_string());
             }
@@ -806,4 +863,38 @@ pub fn inspect_owned_file_status(
         "sha256_actual": actual_sha256,
         "integrity": integrity,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    #[test]
+    fn bounded_log_corpus_preserves_head_and_tail_on_oversized_logs() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path().join("port");
+        let paths = LauncherPaths::new(root, None);
+        std::fs::create_dir_all(paths.bin_dir()).unwrap();
+        std::fs::create_dir_all(paths.logs_dir()).unwrap();
+
+        // Write a >2.5 MiB vise.log with boot header at the start and a perf hitch at the very end.
+        let mut vise_bytes = Vec::with_capacity(2_700_000);
+        vise_bytes.extend_from_slice(
+            b"[INFO] vise_core bootstrap started; version=0.9.10; ok\r\n",
+        );
+        let pad_line = b"[DEBUG] filler diagnostic event line 0123456789abcdef0123456789abcdef\r\n";
+        while vise_bytes.len() < 2_650_000 {
+            vise_bytes.extend_from_slice(pad_line);
+        }
+        vise_bytes.extend_from_slice(
+            b"[WARN] perf hitch: severe 24000us top kerosene 19500us\r\n",
+        );
+        std::fs::write(paths.bin_vise_log(), &vise_bytes).unwrap();
+
+        let corpus = LogCorpus::load(&paths);
+        assert_eq!(corpus.vise_version.as_deref(), Some("0.9.10"));
+        assert_eq!(corpus.perf_hitches.get("kerosene").copied(), Some(19_500));
+        assert!(corpus.vise_lines.len() <= LOG_CORPUS_MAX_VISE_LINES);
+    }
 }

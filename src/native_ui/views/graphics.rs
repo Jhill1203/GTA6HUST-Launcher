@@ -3876,6 +3876,25 @@ impl LauncherView for GraphicsView {
         self.request_reload(state, !self.schema_loaded);
     }
 
+    fn on_leave(&mut self, _state: &mut SharedAppState) {
+        let has_drafts = !self.draft_settings.is_empty()
+            || self.draft_dlss_preset.is_some()
+            || self.draft_rr_preset.is_some()
+            || !self.draft_env_overrides.is_empty()
+            || self.draft_lock_larp_rr.is_some();
+        if !has_drafts && !self.save_preset_modal_open && self.confirm_action.is_none() {
+            self.schema.clear();
+            self.schema.shrink_to_fit();
+            self.advanced_env.clear();
+            self.advanced_env.shrink_to_fit();
+            self.presets.clear();
+            self.presets.shrink_to_fit();
+            self.disk = GraphicsDiskState::default();
+            self.schema_loaded = false;
+            self.state_loaded = false;
+        }
+    }
+
     fn on_rpc_response(&mut self, msg: &RpcResponseMsg, state: &mut SharedAppState) -> bool {
         if !msg.tag.starts_with("gfx:") {
             return false;

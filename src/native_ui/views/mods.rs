@@ -3211,6 +3211,8 @@ impl ModsView {
         }
         if close_modal {
             self.vise_modal.open = false;
+            self.vise_modal.report = None;
+            self.vise_modal.error = None;
         }
     }
 
@@ -3568,6 +3570,10 @@ impl ModsView {
         }
         if close_modal {
             self.general_guide_modal.open = false;
+            self.general_guide_modal.guide = None;
+            self.general_guide_modal.error = None;
+            self.general_guide_modal.search.clear();
+            self.general_guide_modal.search.shrink_to_fit();
         }
     }
 
@@ -3848,6 +3854,21 @@ impl LauncherView for ModsView {
                 }
             }
         }
+    }
+
+    fn on_leave(&mut self, _state: &mut SharedAppState) {
+        self.details_cache.clear();
+        if !self.vise_modal.open {
+            self.vise_modal.report = None;
+            self.vise_modal.error = None;
+        }
+        if !self.general_guide_modal.open {
+            self.general_guide_modal.guide = None;
+            self.general_guide_modal.error = None;
+            self.general_guide_modal.search.clear();
+            self.general_guide_modal.search.shrink_to_fit();
+        }
+        self.install_modal.release_transient_buffers();
     }
 
     fn on_rpc_response(&mut self, msg: &RpcResponseMsg, state: &mut SharedAppState) -> bool {

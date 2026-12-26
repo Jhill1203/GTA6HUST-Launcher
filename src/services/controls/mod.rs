@@ -53,6 +53,7 @@ const INPUT_ENV_KEYS: &[&str] = &[
 pub fn handle(op: &str, params: Value, ctx: &AppContext) -> ApiResult<Value> {
     match op {
         "get_state" => handle_get_state(params, ctx),
+        "get_action_names" => handle_get_action_names(ctx),
         "switch_kbm_engine" => handle_switch_kbm_engine(params, ctx),
         "save_truekeys" => handle_save_truekeys(params, ctx),
         "save_bindings" => handle_save_bindings(params, ctx),
@@ -83,9 +84,26 @@ fn tk_vodka_enabled(tk_doc: Option<&truekeys::TrueKeysDoc>) -> bool {
         .unwrap_or(true)
 }
 
+fn handle_get_action_names(ctx: &AppContext) -> ApiResult<Value> {
+    let action_names = truekeys::read_truekeys_names(&ctx.paths.bin_truekeys_names());
+    Ok(json!({
+        "action_names_count": action_names.len(),
+        "action_names": action_names,
+    }))
+}
+
 fn handle_get_state(params: Value, ctx: &AppContext) -> ApiResult<Value> {
     let tier = resolve_console_tier(&params, ctx);
-    let (tk_doc, tk_json) = truekeys::read_truekeys_state(&ctx.paths);
+    let include_action_names = params
+        .get("include_action_names")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
+    let include_vk_table = params
+        .get("include_vk_table")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let (tk_doc, tk_json) =
+        truekeys::read_truekeys_state_with_options(&ctx.paths, include_action_names);
     let tk_vodka_on = tk_vodka_enabled(tk_doc.as_ref());
 
     let bstate = bindings::read_bindings_state(&ctx.paths);
@@ -102,7 +120,7 @@ fn handle_get_state(params: Value, ctx: &AppContext) -> ApiResult<Value> {
     let game_snap = ctx.locks.snapshot();
     let game_running = ctx.locks.is_game_running();
 
-    Ok(json!({
+    let mut payload = json!({
         "console": tier.as_str(),
         "arbitration": arbitration,
         "truekeys": tk_json,
@@ -110,7 +128,6 @@ fn handle_get_state(params: Value, ctx: &AppContext) -> ApiResult<Value> {
         "dualsense": dualsense,
         "mod_hotkeys": mod_hotkeys,
         "conflicts": conflict_report,
-        "vk_table": vk_map::key_table_json(),
         "live_reload_status": {
             "game_running": game_running,
             "truekeys_eligible": !game_running || game_snap.truekeys_loaded_at_boot,
@@ -122,7 +139,13 @@ fn handle_get_state(params: Value, ctx: &AppContext) -> ApiResult<Value> {
             "has_truekeys_baseline": ctx.paths.baselines_dir().join("truekeys_ini").join("manifest.json").is_file(),
             "has_truekeys_before_w4": ctx.paths.legacy_truekeys_before_w4().is_file(),
         }
-    }))
+    });
+    if include_vk_table {
+        if let Some(obj) = payload.as_object_mut() {
+            obj.insert("vk_table".to_string(), vk_map::key_table_json());
+        }
+    }
+    Ok(payload)
 }
 
 fn read_dualsense_state(ctx: &AppContext, tier: ConsoleTier) -> Value {
@@ -1167,6 +1190,34 @@ Num8 = @PITCH_DOWN\r\n";
             ErrorCode::Validation
         );
         assert_eq!(handle("stop_capture", json!({}), &ctx).unwrap()["capturing"], false);
+    }
+
+    #[test]
+    fn lazy_action_names_and_vk_table_omission_save_payload_memory() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path().join("port");
+        std::fs::create_dir_all(root.join("bin")).unwrap();
+        std::fs::write(
+            root.join("bin").join("truekeys-names-1.txt"),
+            "0x001  INPUT_JUMP  0x1111  mapped  x1\r\n0x002  INPUT_SPRINT  0x2222  no mapping\r\n",
+        )
+        .unwrap();
+        let ctx = AppContext::new_for_test(root);
+
+        let lean = handle(
+            "get_state",
+            json!({ "include_action_names": false, "include_vk_table": false }),
+            &ctx,
+        )
+        .unwrap();
+        assert_eq!(lean["truekeys"]["action_names_count"], 2);
+        assert_eq!(lean["truekeys"]["action_names"].as_array().unwrap().len(), 0);
+        assert!(lean.get("vk_table").is_none());
+
+        let lazy = handle("get_action_names", json!({}), &ctx).unwrap();
+        assert_eq!(lazy["action_names_count"], 2);
+        assert_eq!(lazy["action_names"].as_array().unwrap().len(), 2);
+        assert_eq!(lazy["action_names"][0]["action"], "JUMP");
     }
 
     #[test]

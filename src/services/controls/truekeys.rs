@@ -1826,10 +1826,41 @@ pub fn read_truekeys_names(path: &Path) -> Vec<TrueKeysActionName> {
     out
 }
 
+/// Counts valid action entries in `bin/truekeys-names-1.txt` without allocating 1,232+ structs.
+pub fn count_truekeys_names(path: &Path) -> usize {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return 0;
+    };
+    text.lines()
+        .filter(|line| {
+            let trimmed = line.trim();
+            if !trimmed.starts_with("0x") {
+                return false;
+            }
+            let mut parts = trimmed.split_whitespace();
+            let Some(_) = parts.next() else { return false };
+            let Some(full_name) = parts.next() else { return false };
+            full_name.starts_with("INPUT_")
+        })
+        .count()
+}
+
 pub fn read_truekeys_state(paths: &LauncherPaths) -> (Option<TrueKeysDoc>, Value) {
+    read_truekeys_state_with_options(paths, true)
+}
+
+pub fn read_truekeys_state_with_options(
+    paths: &LauncherPaths,
+    include_action_names: bool,
+) -> (Option<TrueKeysDoc>, Value) {
     let path = paths.bin_truekeys_ini();
     let status = read_truekeys_status(&paths.bin_truekeys_status());
-    let action_names = read_truekeys_names(&paths.bin_truekeys_names());
+    let (action_names_count, action_names) = if include_action_names {
+        let list = read_truekeys_names(&paths.bin_truekeys_names());
+        (list.len(), list)
+    } else {
+        (count_truekeys_names(&paths.bin_truekeys_names()), Vec::new())
+    };
 
     let Ok(bytes) = std::fs::read(&path) else {
         return (
@@ -1844,7 +1875,7 @@ pub fn read_truekeys_state(paths: &LauncherPaths) -> (Option<TrueKeysDoc>, Value
                 "mouse_meta": TRUEKEYS_MOUSE_META,
                 "simple_bindings": [],
                 "sections": [],
-                "action_names_count": action_names.len(),
+                "action_names_count": action_names_count,
                 "action_names": action_names,
             }),
         );
@@ -1866,7 +1897,7 @@ pub fn read_truekeys_state(paths: &LauncherPaths) -> (Option<TrueKeysDoc>, Value
         "mouse_meta": TRUEKEYS_MOUSE_META,
         "simple_bindings": simple,
         "sections": sections,
-        "action_names_count": action_names.len(),
+        "action_names_count": action_names_count,
         "action_names": action_names,
     });
     (Some(doc), payload)

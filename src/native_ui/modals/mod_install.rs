@@ -268,7 +268,7 @@ impl ModInstallModal {
                             .unwrap_or_else(|| "Mod".to_string());
                         let file_cnt = self.plan.as_ref().map(|p| p.files.len()).unwrap_or(0);
                         self.open = false;
-                        self.plan = None;
+                        self.release_transient_buffers();
                         state.push_toast(
                             BadgeTone::Mint,
                             "Mod Installed Atomically",
@@ -288,6 +288,18 @@ impl ModInstallModal {
             }
             "mods:cancel_install" => Some(InstallOutcome::Cancelled),
             _ => None,
+        }
+    }
+
+    pub fn release_transient_buffers(&mut self) {
+        if !self.open && !self.loading && !self.committing {
+            self.plan = None;
+            self.stage_error = None;
+            self.source_paths.clear();
+            self.source_paths.shrink_to_fit();
+            self.resolutions.clear();
+            self.target_overrides.clear();
+            self.enable_loaders.clear();
         }
     }
 
@@ -472,8 +484,7 @@ impl ModInstallModal {
         if request_close {
             self.cancel_staging_if_needed(state);
             self.open = false;
-            self.plan = None;
-            self.stage_error = None;
+            self.release_transient_buffers();
             return;
         }
 

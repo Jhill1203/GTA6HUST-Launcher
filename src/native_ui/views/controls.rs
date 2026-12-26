@@ -124,6 +124,7 @@ struct TrueKeysDto {
     mouse: BTreeMap<String, String>,
     simple_bindings: Vec<SimpleBindingDto>,
     sections: Vec<TrueKeysSectionDto>,
+    action_names_count: usize,
     action_names: Vec<TrueKeysActionNameDto>,
 }
 
@@ -568,6 +569,8 @@ pub struct ControlsView {
     expert_add_value: String,
     expert_action_query: String,
     expert_show_action_picker: bool,
+    lazy_action_names: Vec<TrueKeysActionNameDto>,
+    action_names_loading: bool,
 
     // Bindings tab state
     bindings_filter: BindingsFilter,
@@ -608,8 +611,27 @@ impl ControlsView {
         state.rpc.call(
             "ctrl:get_state",
             "controls:get_state",
-            json!({ "console": state.console_tier.as_str() }),
+            json!({
+                "console": state.console_tier.as_str(),
+                "include_action_names": false,
+                "include_vk_table": false,
+            }),
         );
+    }
+
+    fn request_action_names_if_needed(&mut self, state: &SharedAppState) {
+        if self.lazy_action_names.is_empty() && !self.action_names_loading {
+            self.action_names_loading = true;
+            state
+                .rpc
+                .call("ctrl:get_action_names", "controls:get_action_names", json!({}));
+        }
+    }
+
+    fn release_action_names(&mut self) {
+        self.lazy_action_names.clear();
+        self.lazy_action_names.shrink_to_fit();
+        self.action_names_loading = false;
     }
 
     fn apply_requested_subtab(&mut self, state: &mut SharedAppState) {
@@ -2511,13 +2533,24 @@ impl ControlsView {
                                     .desired_width(240.0)
                                     .hint_text("Filter keys or action tokens in this section..."),
                             );
+                            let action_cnt = snap
+                                .truekeys
+                                .action_names_count
+                                .max(self.lazy_action_names.len());
                             let picker_lbl = if self.expert_show_action_picker {
-                                "Hide Action Dictionary"
+                                "Hide Action Dictionary".to_string()
+                            } else if action_cnt > 0 {
+                                format!("Browse {action_cnt} INPUT_* Names")
                             } else {
-                                "Browse 1,232 INPUT_* Names"
+                                "Browse INPUT_* Names".to_string()
                             };
-                            if widgets::accent_button(ui, picker_lbl, BadgeTone::Teal).clicked() {
+                            if widgets::accent_button(ui, &picker_lbl, BadgeTone::Teal).clicked() {
                                 self.expert_show_action_picker = !self.expert_show_action_picker;
+                                if self.expert_show_action_picker {
+                                    self.request_action_names_if_needed(state);
+                                } else {
+                                    self.release_action_names();
+                                }
                             }
                         });
 
@@ -2612,7 +2645,7 @@ impl ControlsView {
                             });
                         }
 
-                        // `truekeys-names-1.txt` 1,232-Action Autocomplete Dictionary
+                        // `truekeys-names-1.txt` Lazy-Loaded Action Autocomplete Dictionary
                         if self.expert_show_action_picker {
                             ui.add_space(8.0);
                             Frame::new()
@@ -2622,11 +2655,18 @@ impl ControlsView {
                                 .inner_margin(Margin::same(10))
                                 .show(ui, |ui| {
                                     ui.set_min_width(ui.available_width());
+                                    let loaded_actions = if !self.lazy_action_names.is_empty() {
+                                        self.lazy_action_names.as_slice()
+                                    } else {
+                                        snap.truekeys.action_names.as_slice()
+                                    };
+                                    let header_count = loaded_actions
+                                        .len()
+                                        .max(snap.truekeys.action_names_count);
                                     ui.horizontal(|ui| {
                                         ui.label(
                                             RichText::new(format!(
-                                                "truekeys-names-1.txt ({} actions)",
-                                                snap.truekeys.action_names.len()
+                                                "truekeys-names-1.txt ({header_count} actions)",
                                             ))
                                             .font(theme::font_semibold(11.5))
                                             .color(theme::accent_teal()),
@@ -2638,57 +2678,64 @@ impl ControlsView {
                                         );
                                     });
                                     ui.add_space(6.0);
-                                    let aq = self.expert_action_query.trim().to_ascii_lowercase();
-                                    ui.horizontal_wrapped(|ui| {
-                                        let mut shown = 0usize;
-                                        for act in &snap.truekeys.action_names {
-                                            if !aq.is_empty()
-                                                && !act.action.to_ascii_lowercase().contains(&aq)
-                                                && !act.full_name.to_ascii_lowercase().contains(&aq)
-                                            {
-                                                continue;
-                                            }
-                                            let hi = if act.mapped {
-                                                Some(theme::accent_teal())
-                                            } else {
-                                                None
-                                            };
-                                            if widgets::keycap_chip(ui, &act.action, hi)
-                                                .on_hover_text(format!(
-                                                    "{} ({}){}",
-                                                    act.full_name,
-                                                    act.id_hex,
-                                                    if act.mapped { " · Mapped" } else { "" }
-                                                ))
-                                                .clicked()
-                                            {
-                                                let target_buf =
-                                                    if self.expert_editing_line.is_some() {
-                                                        &mut self.expert_edit_value
-                                                    } else {
-                                                        &mut self.expert_add_value
-                                                    };
-                                                if !target_buf.is_empty()
-                                                    && !target_buf.ends_with(' ')
-                                                    && !target_buf.ends_with(':')
+                                    if self.action_names_loading && loaded_actions.is_empty() {
+                                        widgets::loading_spinner_row(
+                                            ui,
+                                            "Loading bin\\truekeys-names-1.txt...",
+                                        );
+                                    } else {
+                                        let aq = self.expert_action_query.trim().to_ascii_lowercase();
+                                        ui.horizontal_wrapped(|ui| {
+                                            let mut shown = 0usize;
+                                            for act in loaded_actions {
+                                                if !aq.is_empty()
+                                                    && !act.action.to_ascii_lowercase().contains(&aq)
+                                                    && !act.full_name.to_ascii_lowercase().contains(&aq)
                                                 {
-                                                    target_buf.push(' ');
+                                                    continue;
                                                 }
-                                                target_buf.push_str(&act.action);
+                                                let hi = if act.mapped {
+                                                    Some(theme::accent_teal())
+                                                } else {
+                                                    None
+                                                };
+                                                if widgets::keycap_chip(ui, &act.action, hi)
+                                                    .on_hover_text(format!(
+                                                        "{} ({}){}",
+                                                        act.full_name,
+                                                        act.id_hex,
+                                                        if act.mapped { " · Mapped" } else { "" }
+                                                    ))
+                                                    .clicked()
+                                                {
+                                                    let target_buf =
+                                                        if self.expert_editing_line.is_some() {
+                                                            &mut self.expert_edit_value
+                                                        } else {
+                                                            &mut self.expert_add_value
+                                                        };
+                                                    if !target_buf.is_empty()
+                                                        && !target_buf.ends_with(' ')
+                                                        && !target_buf.ends_with(':')
+                                                    {
+                                                        target_buf.push(' ');
+                                                    }
+                                                    target_buf.push_str(&act.action);
+                                                }
+                                                shown += 1;
+                                                if shown >= 28 {
+                                                    break;
+                                                }
                                             }
-                                            shown += 1;
-                                            if shown >= 28 {
-                                                break;
+                                            if shown == 0 {
+                                                ui.label(
+                                                    RichText::new("No matching INPUT_* action names.")
+                                                        .font(theme::font_body(11.5))
+                                                        .color(theme::text_muted()),
+                                                );
                                             }
-                                        }
-                                        if shown == 0 {
-                                            ui.label(
-                                                RichText::new("No matching INPUT_* action names.")
-                                                    .font(theme::font_body(11.5))
-                                                    .color(theme::text_muted()),
-                                            );
-                                        }
-                                    });
+                                        });
+                                    }
                                 });
                         }
                     });
@@ -5166,8 +5213,33 @@ impl LauncherView for ControlsView {
         self.load_state(state);
     }
 
+    fn on_leave(&mut self, _state: &mut SharedAppState) {
+        self.expert_show_action_picker = false;
+        self.release_action_names();
+        self.expert_action_query.clear();
+        self.expert_action_query.shrink_to_fit();
+        // Release the full parsed TrueKeys/Bindings/Hotkeys snapshot when idle & clean
+        // (drafts and open capture sessions stay untouched).
+        if !self.has_any_draft() && !self.capture_modal.is_open() && !self.saving {
+            self.snapshot = None;
+        }
+    }
+
     fn on_rpc_response(&mut self, msg: &RpcResponseMsg, state: &mut SharedAppState) -> bool {
         match msg.tag.as_str() {
+            "ctrl:get_action_names" => {
+                self.action_names_loading = false;
+                if let Ok(val) = &msg.result {
+                    if let Some(arr) = val.get("action_names") {
+                        if let Ok(list) =
+                            serde_json::from_value::<Vec<TrueKeysActionNameDto>>(arr.clone())
+                        {
+                            self.lazy_action_names = list;
+                        }
+                    }
+                }
+                true
+            }
             "ctrl:get_state" => {
                 self.loading = false;
                 match &msg.result {
