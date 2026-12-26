@@ -116,6 +116,10 @@ pub struct LauncherPrefs {
     /// When `false`, ZERO outbound mod update HTTP requests are ever made.
     #[serde(default = "default_true")]
     pub mod_online_update_checks: bool,
+    /// Optional user override for parallel download & batch check threads (`1..=8`).
+    /// `None` = automatic system-aware sizing from logical CPUs and available RAM.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub download_threads_override: Option<u32>,
     /// UI preferences (last view, console drawer height, expert mode toggle, etc.).
     #[serde(default = "default_ui_prefs")]
     pub ui: Value,
@@ -139,6 +143,7 @@ impl Default for LauncherPrefs {
             graphics_presets: Vec::new(),
             target_game_monitor: None,
             mod_online_update_checks: true,
+            download_threads_override: None,
             ui: default_ui_prefs(),
         }
     }

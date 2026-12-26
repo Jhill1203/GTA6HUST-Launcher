@@ -310,6 +310,15 @@ impl LauncherPaths {
     pub fn runners_json(&self) -> PathBuf {
         self.launcher_data_dir().join("runners.json")
     }
+    pub fn downloaded_runners_dir(&self) -> PathBuf {
+        self.launcher_data_dir().join("runners")
+    }
+    pub fn downloads_cache_dir(&self) -> PathBuf {
+        self.launcher_data_dir().join("downloads")
+    }
+    pub fn portwatch_cache_json(&self) -> PathBuf {
+        self.launcher_data_dir().join("portwatch-cache.json")
+    }
 
     /// Read-only official GTA VI artwork located inside `<game-dir>` (#29).
     /// Returns `None` if `game-dir.txt` is missing or the requested artwork does not exist.

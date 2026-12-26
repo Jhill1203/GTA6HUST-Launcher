@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 
 /// Shared backend context passed into every service `handle(op, params, ctx)`.
+#[derive(Clone)]
 pub struct AppContext {
     pub paths: Arc<LauncherPaths>,
     pub locks: Arc<LockMonitor>,
