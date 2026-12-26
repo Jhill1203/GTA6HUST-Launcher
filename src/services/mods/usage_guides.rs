@@ -990,7 +990,7 @@ fn extract_disk_docs_and_notes(
 
     // 3. Extract top comment lines from up to 2 config `.ini` / `.txt` files owned by this mod
     for cfg in mod_rec.config_files.iter().take(2) {
-        let abs = paths.root().join(cfg.path.replace('/', "\\"));
+        let abs = paths.root().join(cfg.path.replace('/', std::path::MAIN_SEPARATOR_STR));
         if abs.is_file() {
             extract_comment_header(&abs, ";", &mut notes, &mut hotkeys, &mut seen_hk);
             extract_comment_header(&abs, "#", &mut notes, &mut hotkeys, &mut seen_hk);

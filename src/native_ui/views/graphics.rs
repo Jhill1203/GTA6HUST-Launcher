@@ -1213,17 +1213,9 @@ impl GraphicsView {
                 }
 
                 ui.add_space(6.0);
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(format!("Target: {}", self.disk.settings_ini_path))
-                            .font(theme::font_mono(11.0))
-                            .color(theme::text_muted()),
-                    )
-                    .truncate(),
-                )
-                .on_hover_text(&self.disk.settings_ini_path);
 
-                // Tier 3: Launcher Workspace Width Ergonomics Toggle (Centered 1600px vs Full-Width UW)
+                // Tier 3: Reserve right-aligned UI Width toggle FIRST so long `Target:` paths truncate
+                // cleanly into the remaining middle width without ever overlapping `UI Width:`.
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let cur_mode = normalize_ultrawide_layout_mode(
                         &state.prefs.ultrawide_layout_mode,
@@ -1233,7 +1225,7 @@ impl GraphicsView {
                     if widgets::segmented_control(
                         ui,
                         &mut mode_idx,
-                        &[(1, "Full-Width UW"), (0, "Centered 1600px")],
+                        &[(0, "Centered 1600px"), (1, "Full-Width UW")],
                         true,
                     ) {
                         let next_mode = if mode_idx == 1 {
@@ -1258,6 +1250,18 @@ impl GraphicsView {
                     .on_hover_text(
                         "Centered 1600px prevents over-stretched cards on 21:9 & 32:9 displays; Full-Width UW expands grids to 3–4 columns.",
                     );
+                    ui.add_space(8.0);
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(format!("Target: {}", self.disk.settings_ini_path))
+                                    .font(theme::font_mono(11.0))
+                                    .color(theme::text_muted()),
+                            )
+                            .truncate(),
+                        )
+                        .on_hover_text(&self.disk.settings_ini_path);
+                    });
                 });
             });
 

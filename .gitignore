@@ -1,5 +1,6 @@
-# Cargo build outputs
+# Cargo & installer build outputs
 /target/
+/dist/
 **/*.rs.bk
 
 # Temporary / backup / log artifacts

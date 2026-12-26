@@ -302,7 +302,7 @@ fn build_stage_plan(
         };
 
         // Ensure target path stays strictly inside bin/ and never escapes or enters <game>
-        let dest_abs = ctx.paths.bin_dir().join(target_bin_rel.replace('/', "\\"));
+        let dest_abs = ctx.paths.bin_dir().join(target_bin_rel.replace('/', std::path::MAIN_SEPARATOR_STR));
         ctx.paths.assert_writable_launcher_target(&dest_abs)?;
 
         // Check Luau 256 KiB warning
@@ -314,7 +314,7 @@ fn build_stage_plan(
         }
 
         // Write staged payload copy to `.launcher/staging/<tx_id>/payload/<rel>`
-        let staged_abs = payload_dir.join(rel.replace('/', "\\"));
+        let staged_abs = payload_dir.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
         if let Some(parent) = staged_abs.parent() {
             std::fs::create_dir_all(parent)?;
         }
@@ -609,14 +609,14 @@ pub fn commit_install(
     let payload_dir = stage_root.join("payload");
 
     for f in &plan.files {
-        let src_staged = payload_dir.join(f.staged_rel.replace('/', "\\"));
+        let src_staged = payload_dir.join(f.staged_rel.replace('/', std::path::MAIN_SEPARATOR_STR));
         if !src_staged.is_file() {
             return Err(ApiError::io(format!(
                 "Staged payload missing: {}",
                 f.staged_rel
             )));
         }
-        let dest = ctx.paths.bin_dir().join(f.target_bin_rel.replace('/', "\\"));
+        let dest = ctx.paths.bin_dir().join(f.target_bin_rel.replace('/', std::path::MAIN_SEPARATOR_STR));
         ctx.paths.assert_writable_launcher_target(&dest)?;
         if dest.is_file() {
             ensure_file_unlocked(&dest)?;
@@ -666,7 +666,7 @@ pub fn commit_install(
         if let Err(err) = atomic_replace_raw(dest, &bytes) {
             // Unwind everything written so far
             for (rel, _) in &created_files {
-                let p = ctx.paths.bin_dir().join(rel.replace('/', "\\"));
+                let p = ctx.paths.bin_dir().join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
                 let _ = std::fs::remove_file(p);
             }
             for (_, path, orig) in &overwritten_files {
@@ -865,7 +865,7 @@ pub fn rollback_tx(ctx: &AppContext, tx_id: &str) -> ApiResult<Value> {
 
     // 1. Delete files newly created by this transaction (checking both active & disabled locations)
     for (bin_rel, _) in &rec.created_bin_files {
-        let abs = ctx.paths.bin_dir().join(bin_rel.replace('/', "\\"));
+        let abs = ctx.paths.bin_dir().join(bin_rel.replace('/', std::path::MAIN_SEPARATOR_STR));
         if abs.is_file() {
             ctx.paths.assert_writable_launcher_target(&abs)?;
             ensure_file_unlocked(&abs)?;
@@ -883,7 +883,7 @@ pub fn rollback_tx(ctx: &AppContext, tx_id: &str) -> ApiResult<Value> {
                 serde_json::from_slice(&std::fs::read(&mpath)?)
                     .map_err(|e| ApiError::io(e.to_string()))?;
             for entry in &manifest.files {
-                let target = ctx.paths.root().join(entry.rel_path.replace('/', "\\"));
+                let target = ctx.paths.root().join(entry.rel_path.replace('/', std::path::MAIN_SEPARATOR_STR));
                 ctx.paths.assert_writable_launcher_target(&target)?;
                 let bytes = std::fs::read(snap_dir.join(&entry.backup_name))?;
                 atomic_replace_raw(&target, &bytes)?;
@@ -1259,7 +1259,7 @@ fn detect_collisions(
     let mut collisions = Vec::new();
     for entry in staged {
         let low = entry.target_bin_rel.to_ascii_lowercase();
-        let dest_abs = paths.bin_dir().join(entry.target_bin_rel.replace('/', "\\"));
+        let dest_abs = paths.bin_dir().join(entry.target_bin_rel.replace('/', std::path::MAIN_SEPARATOR_STR));
         let disk_exists = dest_abs.is_file();
         let disk_sha = if disk_exists {
             sha256_file(&dest_abs).ok()

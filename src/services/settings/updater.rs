@@ -638,9 +638,12 @@ mod tests {
         assert!(validate_pe64_executable(b"<html>not an exe</html>").is_err());
         assert!(validate_pe64_executable(b"MZshort").is_err());
 
-        // Current test binary itself is a valid x86_64 Windows PE64 binary
+        // Current test binary matches the host executable format (PE64 on Windows, ELF on Linux)
         let exe_bytes = std::fs::read(std::env::current_exe().unwrap()).unwrap();
+        #[cfg(windows)]
         assert!(validate_pe64_executable(&exe_bytes).is_ok());
+        #[cfg(not(windows))]
+        assert!(exe_bytes.len() >= 4 && &exe_bytes[..4] == b"\x7fELF");
 
         assert!(validate_update_download_url(
             "https://github.com/Jhill1203/GTA6HUST-Launcher/releases/download/v1.3.0/GTA6HUST-Launcher.exe"

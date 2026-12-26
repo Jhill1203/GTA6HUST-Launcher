@@ -915,7 +915,7 @@ fn extract_zip_to_dir_safe(archive_path: &Path, dest_dir: &Path) -> ApiResult<(u
             )));
         }
 
-        let out_path = dest_dir.join(norm.replace('/', "\\"));
+        let out_path = dest_dir.join(norm.replace('/', std::path::MAIN_SEPARATOR_STR));
         if let Some(parent) = out_path.parent() {
             std::fs::create_dir_all(parent)?;
         }
@@ -985,7 +985,7 @@ fn extract_7z_to_dir_safe(archive_path: &Path, dest_dir: &Path) -> ApiResult<(us
                 return Ok(false);
             }
 
-            let out_path = dest_dir.join(norm.replace('/', "\\"));
+            let out_path = dest_dir.join(norm.replace('/', std::path::MAIN_SEPARATOR_STR));
             if let Some(parent) = out_path.parent() {
                 if let Err(e) = std::fs::create_dir_all(parent) {
                     validation_err = Some(ApiError::io(e.to_string()));

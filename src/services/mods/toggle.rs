@@ -249,9 +249,9 @@ fn toggle_individual_files(
                 .as_ref()
                 .map(|r| {
                     if r.starts_with(".launcher/") {
-                        paths.root().join(r.replace('/', "\\"))
+                        paths.root().join(r.replace('/', std::path::MAIN_SEPARATOR_STR))
                     } else {
-                        paths.bin_dir().join(r.replace('/', "\\"))
+                        paths.bin_dir().join(r.replace('/', std::path::MAIN_SEPARATOR_STR))
                     }
                 })
                 .unwrap_or_else(|| dis_abs.clone());

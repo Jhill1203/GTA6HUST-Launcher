@@ -2040,7 +2040,7 @@ fn collect_regular_files_relative(root: &Path) -> ApiResult<Vec<(String, Vec<u8>
 fn write_collected_files(files: &[(String, Vec<u8>)], dest_root: &Path) -> ApiResult<()> {
     fs::create_dir_all(dest_root)?;
     for (rel, bytes) in files {
-        let target = dest_root.join(rel.replace('/', "\\"));
+        let target = dest_root.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent)?;
         }
@@ -2053,7 +2053,7 @@ fn write_collected_files(files: &[(String, Vec<u8>)], dest_root: &Path) -> ApiRe
 
 fn verify_written_files(files: &[(String, Vec<u8>)], dest_root: &Path) -> ApiResult<()> {
     for (rel, bytes) in files {
-        let target = dest_root.join(rel.replace('/', "\\"));
+        let target = dest_root.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
         let meta = fs::metadata(&target).map_err(|e| {
             ApiError::io(format!(
                 "Verification failed — missing written file {}: {e}",
@@ -2544,7 +2544,10 @@ mod tests {
 
         let created = handle("create_backup", json!({ "console": "x", "label": "Custom Dir Test" }), &ctx).unwrap();
         let created_path = PathBuf::from(created["backup"]["path"].as_str().unwrap());
-        assert!(created_path.starts_with(&custom_bak_dir));
+        assert!(path_starts_with_ci(
+            &canonical_or_normalized(&created_path),
+            &canonical_or_normalized(&custom_bak_dir),
+        ));
         assert!(created_path.is_file());
 
         // Attempting to delete an unrelated zip outside configured backup dir MUST fail

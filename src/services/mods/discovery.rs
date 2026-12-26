@@ -275,7 +275,7 @@ fn discover_vise_core(
         }
 
         claim(claimed, rel);
-        let abs = paths.bin_dir().join(rel.replace('/', "\\"));
+        let abs = paths.bin_dir().join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
         let role = if low.ends_with(".dll") {
             FileRole::Binary
         } else if low.ends_with(".ini") || low.ends_with(".json") {
@@ -373,9 +373,9 @@ fn discover_vise_core(
             .and_then(|s| s.to_str())
             .unwrap_or(file_name);
         let id = sanitize_mod_id(stem);
-        let active_abs = paths.bin_dir().join(canonical_rel.replace('/', "\\"));
+        let active_abs = paths.bin_dir().join(canonical_rel.replace('/', std::path::MAIN_SEPARATOR_STR));
         let dis_rel = format!("plugins/.disabled/{file_name}");
-        let dis_abs = paths.bin_dir().join(dis_rel.replace('/', "\\"));
+        let dis_abs = paths.bin_dir().join(dis_rel.replace('/', std::path::MAIN_SEPARATOR_STR));
 
         let (enabled, disabled_rel_path, size) = if active_abs.is_file() {
             (true, None, file_size_or_zero(&active_abs))
@@ -840,7 +840,7 @@ fn discover_wardrobe_studio_external(
             disabled_rel_path: None,
         };
 
-        let active_abs = paths.bin_dir().join(bin_rel_clean.replace('/', "\\"));
+        let active_abs = paths.bin_dir().join(bin_rel_clean.replace('/', std::path::MAIN_SEPARATOR_STR));
         if active_abs.is_file() {
             of.size_bytes = file_size_or_zero(&active_abs);
             if is_entry {
@@ -1064,12 +1064,12 @@ fn probe_dot_disabled(
     filename: &str,
 ) -> Option<(bool, String, Option<String>, u64)> {
     let active_rel = format!("{subdir}/{filename}");
-    let active_abs = paths.bin_dir().join(active_rel.replace('/', "\\"));
+    let active_abs = paths.bin_dir().join(active_rel.replace('/', std::path::MAIN_SEPARATOR_STR));
     if active_abs.is_file() {
         return Some((true, active_rel, None, file_size_or_zero(&active_abs)));
     }
     let dis_rel = format!("{subdir}/.disabled/{filename}");
-    let dis_abs = paths.bin_dir().join(dis_rel.replace('/', "\\"));
+    let dis_abs = paths.bin_dir().join(dis_rel.replace('/', std::path::MAIN_SEPARATOR_STR));
     if dis_abs.is_file() {
         return Some((false, active_rel, Some(dis_rel), file_size_or_zero(&dis_abs)));
     }
@@ -1084,7 +1084,7 @@ fn collect_subdir_files(
     claimed: &mut HashSet<String>,
     out: &mut Vec<OwnedFile>,
 ) {
-    let abs = paths.bin_dir().join(bin_sub.replace('/', "\\"));
+    let abs = paths.bin_dir().join(bin_sub.replace('/', std::path::MAIN_SEPARATOR_STR));
     if !abs.is_dir() {
         return;
     }
@@ -1155,7 +1155,7 @@ fn discover_known_bundles(
             (scripts_rel.to_string(), false),
             (format!("{scripts_rel}/.disabled"), true),
         ] {
-            let abs = paths.bin_dir().join(dir_sub.replace('/', "\\"));
+            let abs = paths.bin_dir().join(dir_sub.replace('/', std::path::MAIN_SEPARATOR_STR));
             if let Ok(rd) = std::fs::read_dir(&abs) {
                 for e in rd.flatten() {
                     let p = e.path();
@@ -1332,7 +1332,7 @@ fn discover_known_bundles(
             }
             let mut configs = Vec::new();
             let ini_rel = format!("{plugins_rel}/protagonist-swap.ini");
-            let ini_abs = paths.bin_dir().join(ini_rel.replace('/', "\\"));
+            let ini_abs = paths.bin_dir().join(ini_rel.replace('/', std::path::MAIN_SEPARATOR_STR));
             if ini_abs.is_file() {
                 claim(claimed, &ini_rel);
                 configs.push(ModConfigRef {
@@ -1696,7 +1696,7 @@ fn discover_known_bundles(
             }
             let mut configs = Vec::new();
             let ini_rel = format!("{plugins_rel}/karma.ini");
-            let ini_abs = paths.bin_dir().join(ini_rel.replace('/', "\\"));
+            let ini_abs = paths.bin_dir().join(ini_rel.replace('/', std::path::MAIN_SEPARATOR_STR));
             if ini_abs.is_file() {
                 claim(claimed, &ini_rel);
                 configs.push(ModConfigRef {
@@ -1958,7 +1958,7 @@ fn discover_known_bundles(
             }];
             collect_subdir_files(paths, "mods/Homestead", FileRole::Asset, true, claimed, &mut owned);
             let mut logs = Vec::new();
-            if paths.bin_mods_dir().join("Homestead\\homestead.log").is_file() {
+            if paths.bin_mods_dir().join("Homestead").join("homestead.log").is_file() {
                 logs.push("bin/mods/Homestead/homestead.log".to_string());
             }
             let prev = existing.get("homestead");
@@ -2035,7 +2035,7 @@ fn discover_known_bundles(
                 collect_subdir_files(paths, &format!("{plugins_rel}/{subdir}"), FileRole::Asset, true, claimed, &mut owned);
                 let mut configs = Vec::new();
                 let ini_rel = format!("{plugins_rel}/{ini_sub}");
-                let ini_abs = paths.bin_dir().join(ini_rel.replace('/', "\\"));
+                let ini_abs = paths.bin_dir().join(ini_rel.replace('/', std::path::MAIN_SEPARATOR_STR));
                 if ini_abs.is_file() {
                     claim(claimed, &ini_rel);
                     configs.push(ModConfigRef {
@@ -2117,7 +2117,7 @@ fn discover_known_bundles(
                     collect_subdir_files(paths, &format!("{scripts_rel}/{sub}"), FileRole::Asset, false, claimed, &mut owned);
                 }
                 if id == "love-lock" {
-                    let sdir = paths.bin_dir().join(scripts_rel.replace('/', "\\"));
+                    let sdir = paths.bin_dir().join(scripts_rel.replace('/', std::path::MAIN_SEPARATOR_STR));
                     if let Ok(rd) = std::fs::read_dir(&sdir) {
                         for e in rd.flatten() {
                             let name = e.file_name().to_string_lossy().to_string();
@@ -2296,7 +2296,7 @@ fn discover_standalone_plugins(
     mods: &mut Vec<ModRecord>,
     claimed: &mut HashSet<String>,
 ) {
-    let base = paths.bin_dir().join(plugins_rel.replace('/', "\\"));
+    let base = paths.bin_dir().join(plugins_rel.replace('/', std::path::MAIN_SEPARATOR_STR));
     for (dir, is_dis) in [(base.clone(), false), (base.join(".disabled"), true)] {
         let Ok(rd) = std::fs::read_dir(&dir) else {
             continue;
@@ -2424,7 +2424,7 @@ fn discover_standalone_scripts(
     mods: &mut Vec<ModRecord>,
     claimed: &mut HashSet<String>,
 ) {
-    let base = paths.bin_dir().join(scripts_rel.replace('/', "\\"));
+    let base = paths.bin_dir().join(scripts_rel.replace('/', std::path::MAIN_SEPARATOR_STR));
     for (dir, is_dis) in [(base.clone(), false), (base.join(".disabled"), true)] {
         let Ok(rd) = std::fs::read_dir(&dir) else {
             continue;
@@ -3005,7 +3005,7 @@ fn detect_local_mod_version(mod_rec: &ModRecord, paths: &LauncherPaths) -> Optio
         if log_rel.eq_ignore_ascii_case("bin/vise.log") {
             continue;
         }
-        let abs = paths.root().join(log_rel.replace('/', "\\"));
+        let abs = paths.root().join(log_rel.replace('/', std::path::MAIN_SEPARATOR_STR));
         let Ok(raw) = std::fs::read_to_string(&abs) else {
             continue;
         };

@@ -296,7 +296,7 @@ fn resolve_config_target(paths: &LauncherPaths, rel_path: &str) -> ApiResult<(St
     if norm.is_empty() || norm.contains("..") || norm.contains(':') {
         return Err(ApiError::validation(format!("Invalid config path `{rel_path}`")));
     }
-    let abs = paths.root().join(norm.replace('/', "\\"));
+    let abs = paths.root().join(norm.replace('/', std::path::MAIN_SEPARATOR_STR));
     paths.assert_writable_launcher_target(&abs)?;
     Ok((norm, abs))
 }

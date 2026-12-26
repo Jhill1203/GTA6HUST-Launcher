@@ -309,7 +309,7 @@ pub fn evaluate_mod_health(
 
     // 5. Inspect per-mod dedicated log files
     for log_rel in &mod_rec.log_sources {
-        let log_path = paths.root().join(log_rel.replace('/', "\\"));
+        let log_path = paths.root().join(log_rel.replace('/', std::path::MAIN_SEPARATOR_STR));
         let Ok(text) = read_text_sanitized(&log_path) else {
             continue;
         };
@@ -715,7 +715,7 @@ pub fn check_vise_integrity(paths: &LauncherPaths) -> ApiResult<ViseIntegrityRep
             }
         });
 
-        let active_path = paths.bin_dir().join(rel.replace('/', "\\"));
+        let active_path = paths.bin_dir().join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
         let relocated = resolve_vise_install_rel(paths, rel);
 
         if active_path.is_file() {
@@ -798,7 +798,7 @@ fn resolve_vise_install_rel(paths: &LauncherPaths, rel: &str) -> Option<(String,
         && matches!(parts[0].to_ascii_lowercase().as_str(), "plugins" | "scripts")
     {
         let dis_rel = format!("{}/.disabled/{}", parts[0], parts[1]);
-        let dis_abs = paths.bin_dir().join(dis_rel.replace('/', "\\"));
+        let dis_abs = paths.bin_dir().join(dis_rel.replace('/', std::path::MAIN_SEPARATOR_STR));
         if dis_abs.is_file() {
             return Some((dis_rel, dis_abs));
         }

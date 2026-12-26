@@ -91,7 +91,7 @@ pub struct OwnedFile {
 impl OwnedFile {
     /// Resolves the canonical active path on disk (returns `None` for `Game` if `game-dir.txt` is unset).
     pub fn active_path(&self, paths: &LauncherPaths) -> Option<PathBuf> {
-        let native_rel = self.rel_path.replace('/', "\\");
+        let native_rel = self.rel_path.replace('/', std::path::MAIN_SEPARATOR_STR);
         match self.root {
             FileRoot::Bin => Some(paths.bin_dir().join(native_rel)),
             FileRoot::Root => Some(paths.root().join(native_rel)),
@@ -129,12 +129,12 @@ impl OwnedFile {
                     )
                 {
                     let rel = format!("{}/.disabled/{}", parts[0], parts[1]);
-                    let abs = paths.bin_dir().join(rel.replace('/', "\\"));
+                    let abs = paths.bin_dir().join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
                     Some((abs, rel))
                 } else if parts.len() >= 2 && parts[0].eq_ignore_ascii_case("packages") {
                     let rest = parts[1..].join("/");
                     let rel = format!("packages/.disabled/{rest}");
-                    let abs = paths.bin_dir().join(rel.replace('/', "\\"));
+                    let abs = paths.bin_dir().join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
                     Some((abs, rel))
                 } else {
                     // Fallback to quarantine if path is nested deeper than top-level dir.
@@ -143,7 +143,7 @@ impl OwnedFile {
                         sanitize_mod_id(mod_id),
                         self.rel_path
                     );
-                    let abs = paths.root().join(rel.replace('/', "\\"));
+                    let abs = paths.root().join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
                     Some((abs, rel))
                 }
             }
@@ -153,7 +153,7 @@ impl OwnedFile {
                     sanitize_mod_id(mod_id),
                     self.rel_path
                 );
-                let abs = paths.root().join(rel.replace('/', "\\"));
+                let abs = paths.root().join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
                 Some((abs, rel))
             }
         }
@@ -163,9 +163,9 @@ impl OwnedFile {
     pub fn resolve_current_path(&self, mod_id: &str, paths: &LauncherPaths) -> Option<PathBuf> {
         if let Some(ref dis_rel) = self.disabled_rel_path {
             let p = if dis_rel.starts_with(".launcher/") {
-                paths.root().join(dis_rel.replace('/', "\\"))
+                paths.root().join(dis_rel.replace('/', std::path::MAIN_SEPARATOR_STR))
             } else {
-                paths.bin_dir().join(dis_rel.replace('/', "\\"))
+                paths.bin_dir().join(dis_rel.replace('/', std::path::MAIN_SEPARATOR_STR))
             };
             if p.exists() {
                 return Some(p);
