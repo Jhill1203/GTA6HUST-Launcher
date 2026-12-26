@@ -272,6 +272,7 @@ pub fn default_install_dir() -> PathBuf {
 mod tests {
     use super::*;
     use std::fs;
+    use std::path::Path;
 
     #[test]
     fn creates_and_verifies_real_windows_lnk_shortcut_in_temp() {
@@ -294,16 +295,20 @@ mod tests {
         assert!(lnk.is_file(), "shortcut .lnk must exist on disk");
 
         let info = read_shortcut(&lnk).expect("read_shortcut must parse .lnk");
+        // IShellLinkW resolves 8.3 short paths (e.g. RUNNER~1 on GitHub Actions) to long paths.
+        let canon_eq = |actual: &str, expected: &Path| -> bool {
+            let a = fs::canonicalize(Path::new(actual)).unwrap_or_else(|_| PathBuf::from(actual));
+            let e = fs::canonicalize(expected).unwrap_or_else(|_| expected.to_path_buf());
+            a.to_string_lossy().eq_ignore_ascii_case(&e.to_string_lossy())
+        };
         assert!(
-            info.target_path
-                .eq_ignore_ascii_case(&target.to_string_lossy()),
+            canon_eq(&info.target_path, &target),
             "expected target '{}', got '{}'",
             target.display(),
             info.target_path
         );
         assert!(
-            info.working_dir
-                .eq_ignore_ascii_case(&tmp.path().to_string_lossy()),
+            canon_eq(&info.working_dir, tmp.path()),
             "expected working_dir '{}', got '{}'",
             tmp.path().display(),
             info.working_dir

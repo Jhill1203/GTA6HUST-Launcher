@@ -616,9 +616,18 @@ mod tests {
         assert!(uninst_lnk.is_file());
 
         let desktop_info = shortcuts::read_shortcut(&desktop_lnk).expect("read desktop lnk");
-        assert!(desktop_info
-            .target_path
-            .eq_ignore_ascii_case(&report.launcher_exe.to_string_lossy()));
+        let actual_target = fs::canonicalize(Path::new(&desktop_info.target_path))
+            .unwrap_or_else(|_| PathBuf::from(&desktop_info.target_path));
+        let expected_target = fs::canonicalize(&report.launcher_exe)
+            .unwrap_or_else(|_| report.launcher_exe.clone());
+        assert!(
+            actual_target
+                .to_string_lossy()
+                .eq_ignore_ascii_case(&expected_target.to_string_lossy()),
+            "expected desktop shortcut target '{}', got '{}'",
+            expected_target.display(),
+            actual_target.display()
+        );
 
         let uninst_info = shortcuts::read_shortcut(&uninst_lnk).expect("read uninstall lnk");
         assert_eq!(uninst_info.arguments, "--uninstall");
