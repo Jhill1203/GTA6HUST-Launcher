@@ -507,30 +507,67 @@ fn decode_logo_and_icon_from_png_bytes(
     };
     drop(bytes);
 
-    let logo_img = if img.width() > logo_max_dim || img.height() > logo_max_dim {
-        img.resize(logo_max_dim, logo_max_dim, image::imageops::FilterType::Lanczos3)
-    } else {
-        img.clone()
-    };
-    let icon_img = img.resize_exact(icon_dim, icon_dim, image::imageops::FilterType::Lanczos3);
-    drop(img);
+    let (logo_w, logo_h) = fit_within_square(img.width(), img.height(), logo_max_dim);
+    match img {
+        image::DynamicImage::ImageRgb8(rgb) => {
+            let logo_rgb = if rgb.width() > logo_max_dim || rgb.height() > logo_max_dim {
+                image::imageops::resize(&rgb, logo_w, logo_h, image::imageops::FilterType::Lanczos3)
+            } else {
+                rgb.clone()
+            };
+            let icon_rgb =
+                image::imageops::resize(&rgb, icon_dim, icon_dim, image::imageops::FilterType::Lanczos3);
+            drop(rgb);
 
-    let logo_rgba = logo_img.to_rgba8();
-    drop(logo_img);
-    let logo_size = [logo_rgba.width() as usize, logo_rgba.height() as usize];
-    let logo_color = egui::ColorImage::from_rgba_unmultiplied(logo_size, logo_rgba.as_raw());
-    drop(logo_rgba);
+            let logo_size = [logo_rgb.width() as usize, logo_rgb.height() as usize];
+            let logo_color = egui::ColorImage::from_rgb(logo_size, logo_rgb.as_raw());
+            drop(logo_rgb);
 
-    let icon_rgba = icon_img.to_rgba8();
-    drop(icon_img);
-    let (width, height) = icon_rgba.dimensions();
-    let window_icon = egui::IconData {
-        rgba: icon_rgba.into_raw(),
-        width,
-        height,
-    };
+            let icon_rgba = image::DynamicImage::ImageRgb8(icon_rgb).into_rgba8();
+            let (width, height) = icon_rgba.dimensions();
+            let window_icon = egui::IconData {
+                rgba: icon_rgba.into_raw(),
+                width,
+                height,
+            };
+            (Some(logo_color), Some(window_icon))
+        }
+        other => {
+            let rgba = other.into_rgba8();
+            let logo_rgba = if rgba.width() > logo_max_dim || rgba.height() > logo_max_dim {
+                image::imageops::resize(&rgba, logo_w, logo_h, image::imageops::FilterType::Lanczos3)
+            } else {
+                rgba.clone()
+            };
+            let icon_rgba =
+                image::imageops::resize(&rgba, icon_dim, icon_dim, image::imageops::FilterType::Lanczos3);
+            drop(rgba);
 
-    (Some(logo_color), Some(window_icon))
+            let logo_size = [logo_rgba.width() as usize, logo_rgba.height() as usize];
+            let logo_color =
+                egui::ColorImage::from_rgba_unmultiplied(logo_size, logo_rgba.as_raw());
+            drop(logo_rgba);
+
+            let (width, height) = icon_rgba.dimensions();
+            let window_icon = egui::IconData {
+                rgba: icon_rgba.into_raw(),
+                width,
+                height,
+            };
+            (Some(logo_color), Some(window_icon))
+        }
+    }
+}
+
+fn fit_within_square(w: u32, h: u32, max_dim: u32) -> (u32, u32) {
+    if w <= max_dim && h <= max_dim {
+        return (w.max(1), h.max(1));
+    }
+    let scale = (max_dim as f64) / (w.max(h) as f64);
+    (
+        ((w as f64) * scale).round().max(1.0) as u32,
+        ((h as f64) * scale).round().max(1.0) as u32,
+    )
 }
 
 fn decode_png_to_color_image(path: &Path, max_width: u32) -> Option<egui::ColorImage> {
@@ -542,23 +579,49 @@ fn decode_png_bytes_to_color_image(bytes: Vec<u8>, max_width: u32) -> Option<egu
     let img = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).ok()?;
     drop(bytes);
 
-    let scaled = if img.width() > max_width {
-        let new_h = ((img.height() as f64) * (max_width as f64 / img.width() as f64))
-            .round()
-            .max(1.0) as u32;
-        let resized = img.resize(max_width, new_h, image::imageops::FilterType::Lanczos3);
-        drop(img);
-        resized
-    } else {
-        img
-    };
-
-    let rgba = scaled.to_rgba8();
-    drop(scaled);
-    let size = [rgba.width() as usize, rgba.height() as usize];
-    let color = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
-    drop(rgba);
-    Some(color)
+    // Fast zero-RGBA-intermediate path for 24bpp RGB PNGs (`xbs_splash.png`):
+    // resizes directly on 3-byte RGB pixels and writes straight into `egui::ColorImage`.
+    match img {
+        image::DynamicImage::ImageRgb8(rgb) => {
+            let final_rgb = if rgb.width() > max_width {
+                let new_h = ((rgb.height() as f64) * (max_width as f64 / rgb.width() as f64))
+                    .round()
+                    .max(1.0) as u32;
+                let resized =
+                    image::imageops::resize(&rgb, max_width, new_h, image::imageops::FilterType::Lanczos3);
+                drop(rgb);
+                resized
+            } else {
+                rgb
+            };
+            let size = [final_rgb.width() as usize, final_rgb.height() as usize];
+            let color = egui::ColorImage::from_rgb(size, final_rgb.as_raw());
+            drop(final_rgb);
+            Some(color)
+        }
+        other => {
+            let rgba = other.into_rgba8();
+            let final_rgba = if rgba.width() > max_width {
+                let new_h = ((rgba.height() as f64) * (max_width as f64 / rgba.width() as f64))
+                    .round()
+                    .max(1.0) as u32;
+                let resized = image::imageops::resize(
+                    &rgba,
+                    max_width,
+                    new_h,
+                    image::imageops::FilterType::Lanczos3,
+                );
+                drop(rgba);
+                resized
+            } else {
+                rgba
+            };
+            let size = [final_rgba.width() as usize, final_rgba.height() as usize];
+            let color = egui::ColorImage::from_rgba_unmultiplied(size, final_rgba.as_raw());
+            drop(final_rgba);
+            Some(color)
+        }
+    }
 }
 
 #[cfg(test)]

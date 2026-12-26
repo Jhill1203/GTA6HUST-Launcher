@@ -228,6 +228,13 @@ unsafe extern "system" fn capture_subclass_proc(
                 handle_foreground_raw_input(lparam, state);
             }
         }
+        // WM_SIZE (0x0005) with SIZE_MINIMIZED (1): softly trim resident working set
+        // immediately on minimize even while winit pauses frame repaints.
+        0x0005 => {
+            if wparam.0 == 1 {
+                crate::host::window::trim_working_set_soft();
+            }
+        }
         _ => {}
     }
 
