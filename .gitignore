@@ -18,6 +18,3 @@ Thumbs.db
 *.asi
 *.rpf
 *.pack
-
-# Temporarily exclude local cover-derived icon until replaced with original procedural icon
-/assets/icon.ico

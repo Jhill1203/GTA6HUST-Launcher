@@ -29,6 +29,9 @@ const CAPTION_TEXT_COLOR: u32 = 0x00FF_F2F8;
 pub struct CoverArtLoaded {
     pub splash: Option<egui::ColorImage>,
     pub logo: Option<egui::ColorImage>,
+    /// Optional 64x64 runtime window/taskbar icon loaded strictly read-only from the
+    /// user's local `game-dir.txt` (`xbs_logo_480.png`); falls back to procedural VI icon.
+    pub window_icon: Option<egui::IconData>,
 }
 
 /// Extract the Win32 `HWND` from an `eframe::Frame` using `raw-window-handle`.
@@ -240,13 +243,34 @@ pub fn spawn_cover_art_loader(
             let splash = paths
                 .game_art_file("splash.png")
                 .and_then(|p| decode_png_to_color_image(&p, 1920));
-            let logo = paths
-                .game_art_file("logo.png")
-                .and_then(|p| decode_png_to_color_image(&p, 512));
-            let _ = tx.send(CoverArtLoaded { splash, logo });
+            let (logo, window_icon) = match paths.game_art_file("logo.png") {
+                Some(p) => (
+                    decode_png_to_color_image(&p, 512),
+                    decode_png_to_window_icon(&p, 64),
+                ),
+                None => (None, None),
+            };
+            let _ = tx.send(CoverArtLoaded {
+                splash,
+                logo,
+                window_icon,
+            });
             egui_ctx.request_repaint();
         })
         .ok();
+}
+
+fn decode_png_to_window_icon(path: &Path, dim: u32) -> Option<egui::IconData> {
+    let bytes = std::fs::read(path).ok()?;
+    let img = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).ok()?;
+    let resized = img.resize_exact(dim, dim, image::imageops::FilterType::Triangle);
+    let rgba = resized.to_rgba8();
+    let (width, height) = rgba.dimensions();
+    Some(egui::IconData {
+        rgba: rgba.into_raw(),
+        width,
+        height,
+    })
 }
 
 fn decode_png_to_color_image(path: &Path, max_width: u32) -> Option<egui::ColorImage> {

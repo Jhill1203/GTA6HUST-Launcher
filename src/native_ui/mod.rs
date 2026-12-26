@@ -166,6 +166,9 @@ impl LauncherApp {
                 self.state.logo_texture =
                     Some(ctx.load_texture("gta6_logo", img, egui::TextureOptions::LINEAR));
             }
+            if let Some(icon) = loaded.window_icon {
+                ctx.send_viewport_cmd(ViewportCommand::Icon(Some(Arc::new(icon))));
+            }
             self.state.cover_art_loaded = true;
         }
     }
