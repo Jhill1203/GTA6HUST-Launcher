@@ -1075,6 +1075,9 @@ pub fn build_theme_template_json(base: &LoadedTheme) -> ApiResult<String> {
 }
 
 #[cfg(test)]
+pub(crate) static PALETTE_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use tempfile::TempDir;
@@ -1130,8 +1133,13 @@ mod tests {
 
     #[test]
     fn atomic_palette_switch_updates_accessors_live() {
+        let _guard = PALETTE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let default_a11y = AccessibilityPrefs::default();
+        accessibility::publish_prefs(&default_a11y, &ThemePalette::vice_noir());
         let ocean = ThemePalette::vice_ocean();
-        set_base_palette(ocean.clone());
+        set_base_palette(ocean);
         assert_eq!(bg_canvas(), ocean.bg_canvas);
         assert_eq!(accent_pink(), ocean.accent_pink);
         assert_eq!(titlebar_bg(), ocean.titlebar_bg);

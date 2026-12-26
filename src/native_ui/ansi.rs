@@ -229,6 +229,9 @@ mod tests {
 
     #[test]
     fn ansi_adapts_colors_for_cvd_and_high_contrast() {
+        let _guard = theme::PALETTE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let base = theme::ThemePalette::vice_noir();
         let prefs = AccessibilityPrefs {
             colorblind_mode: ColorblindMode::Achromatopsia,

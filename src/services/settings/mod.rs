@@ -586,6 +586,9 @@ mod tests {
 
     #[test]
     fn settings_theme_import_apply_delete_and_prefs_toggles_roundtrip() {
+        let _guard = theme::PALETTE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let tmp = TempDir::new().unwrap();
         let root = tmp.path().join("port");
         std::fs::create_dir_all(&root).unwrap();

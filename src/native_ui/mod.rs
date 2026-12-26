@@ -366,17 +366,6 @@ impl LauncherApp {
         }
     }
 
-    fn trigger_view_leave(&mut self, route: Route) {
-        match route {
-            Route::Home => self.home_view.on_leave(&mut self.state),
-            Route::Runners => self.runners_view.on_leave(&mut self.state),
-            Route::Graphics => self.graphics_view.on_leave(&mut self.state),
-            Route::Controls => self.controls_view.on_leave(&mut self.state),
-            Route::Mods => self.mods_view.on_leave(&mut self.state),
-            Route::Diagnostics => self.diagnostics_view.on_leave(&mut self.state),
-        }
-    }
-
     /// Triggers safe, one-shot OS working-set soft trimming on discrete lifecycle edges
     /// (once 2s after startup warmup settles, once on minimize, once on game launch).
     /// Zero background threads and zero ongoing repaints once warmup settles (0.0% idle CPU).
