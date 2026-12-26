@@ -46,7 +46,7 @@
     <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/Jhill1203/GTA6HUST-Launcher" />
     <Property Id="ARPHELPLINK" Value="https://github.com/Jhill1203/GTA6HUST-Launcher/issues" />
-    <Property Id="ARPNOMODIFY" Value="1" />
+    <!-- ARPNOMODIFY=1 is already defined by WixUI_InstallDir -->
     <Property Id="ARPNOREPAIR" Value="1" />
 
     <!-- Per-user directory structure -->
