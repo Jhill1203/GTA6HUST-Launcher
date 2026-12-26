@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+
+  <!-- Preprocessor defaults (overridden via -d flags by installer/build-installers.ps1 & GitHub Actions) -->
+  <?ifndef Version?>
+    <?define Version = "1.2.0" ?>
+  <?endif?>
+  <?ifndef LauncherExe?>
+    <?define LauncherExe = "target\release\GTA6HUST-Launcher.exe" ?>
+  <?endif?>
+  <?ifndef LicenseTxt?>
+    <?define LicenseTxt = "LICENSE" ?>
+  <?endif?>
+  <?ifndef LicenseRtf?>
+    <?define LicenseRtf = "installer\wix\License.rtf" ?>
+  <?endif?>
+  <?ifndef IconPath?>
+    <?define IconPath = "assets\icon.ico" ?>
+  <?endif?>
+
+  <!--
+    Per-user Windows Installer package (Scope="perUser", zero UAC / zero Admin).
+    Installs to %LOCALAPPDATA%\Programs\GTA6HUST-Launcher by default, with full
+    directory picker via WixUI_InstallDir so users can alternatively choose their
+    GTA6HUST port folder directly (e.g., H:\GTA6HUST).
+  -->
+  <Package Name="GTA6HUST Launcher"
+           Manufacturer="Jhill1203"
+           Version="$(var.Version)"
+           UpgradeCode="8D4E6C2A-9B31-4F87-A52C-6E1F3A9B4C72"
+           Scope="perUser"
+           InstallerVersion="500"
+           Language="1033">
+
+    <SummaryInformation Description="GTA6HUST Native PC Launcher, Config Studio and Mod Manager (Per-User, MITNC-1.0)"
+                        Keywords="GTA6HUST,Launcher,Installer,MITNC-1.0" />
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed."
+                  AllowSameVersionUpgrades="yes" />
+
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <!-- Add/Remove Programs (Settings -> Apps) icon & metadata -->
+    <Icon Id="AppIcon.ico" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/Jhill1203/GTA6HUST-Launcher" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/Jhill1203/GTA6HUST-Launcher/issues" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPNOREPAIR" Value="1" />
+
+    <!-- Per-user directory structure -->
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="GTA6HUST-Launcher" />
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ApplicationProgramsFolder" Name="GTA6HUST Launcher" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="DesktopFolder" />
+
+    <Feature Id="MainFeature" Title="GTA6HUST Launcher" Level="1">
+      <ComponentGroupRef Id="ProductComponents" />
+    </Feature>
+
+    <!-- WiX v4 InstallDir wizard with MITNC-1.0 RTF license agreement -->
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />
+  </Package>
+
+  <Fragment>
+    <ComponentGroup Id="ProductComponents">
+      <!-- Core launcher binary + MITNC-1.0 license (ICE38/ICE64 compliant) -->
+      <Component Id="MainFilesComponent"
+                 Guid="5F2A91E4-7C18-4D62-B390-A4E8D2F1C501"
+                 Directory="INSTALLFOLDER">
+        <RegistryValue Root="HKCU"
+                       Key="Software\Jhill1203\GTA6HUST-Launcher"
+                       Name="Installed"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+        <RegistryValue Root="HKCU"
+                       Key="Software\Jhill1203\GTA6HUST-Launcher"
+                       Name="InstallLocation"
+                       Type="string"
+                       Value="[INSTALLFOLDER]" />
+        <File Id="LauncherExecutable"
+              Name="GTA6HUST-Launcher.exe"
+              Source="$(var.LauncherExe)"
+              KeyPath="no" />
+        <File Id="LicenseFile"
+              Name="LICENSE.txt"
+              Source="$(var.LicenseTxt)"
+              KeyPath="no" />
+        <!-- Windows Installer RemoveFolder only deletes folders when empty (preserves user game/config files) -->
+        <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
+        <RemoveFolder Id="RemoveProgramsFolder" Directory="ProgramsFolder" On="uninstall" />
+      </Component>
+
+      <!-- Start Menu launcher & uninstall shortcuts (ICE38/ICE43/ICE64 compliant) -->
+      <Component Id="StartMenuShortcutsComponent"
+                 Guid="9C7B43D2-3E50-4A89-81F6-2B5D7E9A1C02"
+                 Directory="ApplicationProgramsFolder">
+        <Shortcut Id="StartMenuLauncherShortcut"
+                  Name="GTA6HUST Launcher"
+                  Description="GTA6HUST Native PC Launcher, Config Studio and Mod Manager"
+                  Target="[INSTALLFOLDER]GTA6HUST-Launcher.exe"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Icon="AppIcon.ico" />
+        <Shortcut Id="StartMenuUninstallShortcut"
+                  Name="Uninstall GTA6HUST Launcher"
+                  Description="Uninstall GTA6HUST Launcher"
+                  Target="[System64Folder]msiexec.exe"
+                  Arguments="/x [ProductCode]" />
+        <RemoveFolder Id="RemoveApplicationProgramsFolder"
+                      Directory="ApplicationProgramsFolder"
+                      On="uninstall" />
+        <RegistryValue Root="HKCU"
+                       Key="Software\Jhill1203\GTA6HUST-Launcher"
+                       Name="StartMenuShortcut"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
+
+      <!-- Desktop shortcut (ICE38/ICE43/ICE57 compliant) -->
+      <Component Id="DesktopShortcutComponent"
+                 Guid="3E81A6F9-6D42-4B73-9C08-7F4A2E6D8B03"
+                 Directory="DesktopFolder">
+        <Shortcut Id="DesktopLauncherShortcut"
+                  Name="GTA6HUST Launcher"
+                  Description="Launch GTA6HUST Launcher"
+                  Target="[INSTALLFOLDER]GTA6HUST-Launcher.exe"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Icon="AppIcon.ico" />
+        <RegistryValue Root="HKCU"
+                       Key="Software\Jhill1203\GTA6HUST-Launcher"
+                       Name="DesktopShortcut"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+</Wix>
