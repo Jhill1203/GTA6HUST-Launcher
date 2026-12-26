@@ -1,3 +1,4 @@
+pub mod accessibility;
 pub mod ansi;
 pub mod bridge;
 pub mod modals;

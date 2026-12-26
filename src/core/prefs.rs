@@ -72,6 +72,219 @@ pub fn portwatch_interval_label(interval: &str) -> &'static str {
         _ => "Daily",
     }
 }
+
+fn default_ui_scale() -> f32 {
+    1.0
+}
+
+pub const UI_SCALE_MIN: f32 = 0.85;
+pub const UI_SCALE_MAX: f32 = 1.60;
+pub const UI_SCALE_PRESETS: &[f32] = &[0.90, 1.00, 1.10, 1.25, 1.40, 1.50];
+
+/// Color Vision Deficiency (colorblind) adaptation mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ColorblindMode {
+    #[default]
+    None,
+    /// Red-blind (L-cone deficiency) — Okabe-Ito sky/yellow/vermilion separation.
+    Protanopia,
+    /// Green-blind (M-cone deficiency) — Okabe-Ito azure/yellow/vermilion separation.
+    Deuteranopia,
+    /// Blue-yellow blind (S-cone deficiency) — red/crimson vs cyan/coral separation.
+    Tritanopia,
+    /// Total monochromacy — pure BT.709 grayscale with stepped luminance contrast.
+    Achromatopsia,
+}
+
+impl ColorblindMode {
+    pub const ALL: &'static [ColorblindMode] = &[
+        ColorblindMode::None,
+        ColorblindMode::Protanopia,
+        ColorblindMode::Deuteranopia,
+        ColorblindMode::Tritanopia,
+        ColorblindMode::Achromatopsia,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ColorblindMode::None => "none",
+            ColorblindMode::Protanopia => "protanopia",
+            ColorblindMode::Deuteranopia => "deuteranopia",
+            ColorblindMode::Tritanopia => "tritanopia",
+            ColorblindMode::Achromatopsia => "achromatopsia",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ColorblindMode::None => "None (Default)",
+            ColorblindMode::Protanopia => "Protanopia (Red-Blind)",
+            ColorblindMode::Deuteranopia => "Deuteranopia (Green-Blind)",
+            ColorblindMode::Tritanopia => "Tritanopia (Blue-Yellow)",
+            ColorblindMode::Achromatopsia => "Achromatopsia (Monochrome)",
+        }
+    }
+
+    pub fn short_label(self) -> &'static str {
+        match self {
+            ColorblindMode::None => "Off",
+            ColorblindMode::Protanopia => "Protanopia",
+            ColorblindMode::Deuteranopia => "Deuteranopia",
+            ColorblindMode::Tritanopia => "Tritanopia",
+            ColorblindMode::Achromatopsia => "Monochrome",
+        }
+    }
+
+    pub fn description(self) -> &'static str {
+        match self {
+            ColorblindMode::None => "Standard theme palette without color-vision remapping.",
+            ColorblindMode::Protanopia => {
+                "Remaps status, CTA, and ANSI log accents to Okabe-Ito sky blue, vivid yellow, and high-luminance vermilion so red/green states never merge."
+            }
+            ColorblindMode::Deuteranopia => {
+                "Remaps red/green semantic accents to high-contrast Okabe-Ito azure, lemon yellow, and vermilion for green-cone deficiency."
+            }
+            ColorblindMode::Tritanopia => {
+                "Avoids blue/yellow ambiguity by separating statuses across saturated crimson, cyan-teal, rose, and warm peach-coral."
+            }
+            ColorblindMode::Achromatopsia => {
+                "Converts UI and logs to perceptual grayscale with distinct stepped luminance tiers and crisp borders (pair with Semantic Indicators)."
+            }
+        }
+    }
+
+    pub fn from_str_opt(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "none" | "off" | "default" => Some(ColorblindMode::None),
+            "protanopia" | "protan" | "red" => Some(ColorblindMode::Protanopia),
+            "deuteranopia" | "deutan" | "green" => Some(ColorblindMode::Deuteranopia),
+            "tritanopia" | "tritan" | "blue" | "blue_yellow" => Some(ColorblindMode::Tritanopia),
+            "achromatopsia" | "monochrome" | "grayscale" | "mono" => {
+                Some(ColorblindMode::Achromatopsia)
+            }
+            _ => None,
+        }
+    }
+
+    pub fn to_u8(self) -> u8 {
+        match self {
+            ColorblindMode::None => 0,
+            ColorblindMode::Protanopia => 1,
+            ColorblindMode::Deuteranopia => 2,
+            ColorblindMode::Tritanopia => 3,
+            ColorblindMode::Achromatopsia => 4,
+        }
+    }
+
+    pub fn from_u8(v: u8) -> Self {
+        match v {
+            1 => ColorblindMode::Protanopia,
+            2 => ColorblindMode::Deuteranopia,
+            3 => ColorblindMode::Tritanopia,
+            4 => ColorblindMode::Achromatopsia,
+            _ => ColorblindMode::None,
+        }
+    }
+}
+
+/// Persisted Accessibility Suite preferences (stored in `.launcher/launcher-prefs.json`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AccessibilityPrefs {
+    /// Colorblind palette & ANSI log adaptation mode.
+    pub colorblind_mode: ColorblindMode,
+    /// Prefix status pills, callouts, and alerts with `[OK]`, `[WARN]`, `[ERR]`, `[LOCK]`, `[LIVE]`.
+    pub semantic_symbols: bool,
+    /// Global UI zoom factor (`0.85..=1.60`, default `1.00`, UI presets `90%..150%`).
+    #[serde(default = "default_ui_scale")]
+    pub ui_scale: f32,
+    /// Boosts borders, surface separation, modal scrims, and raises all text tiers to WCAG AAA (`>= 7:1`).
+    pub high_contrast: bool,
+    /// Paints bold `2.5px` high-contrast dual-stroke focus rings around keyboard/controller-focused controls.
+    pub strong_focus_rings: bool,
+    /// Disables UI transitions/scroll animations and replaces GPU spinners with static `Loading...` text.
+    pub reduced_motion: bool,
+    /// Increases item spacing, button padding, control height, and scrollbar thickness for easier targeting.
+    pub relaxed_spacing: bool,
+}
+
+impl Default for AccessibilityPrefs {
+    fn default() -> Self {
+        Self {
+            colorblind_mode: ColorblindMode::None,
+            semantic_symbols: false,
+            ui_scale: 1.0,
+            high_contrast: false,
+            strong_focus_rings: false,
+            reduced_motion: false,
+            relaxed_spacing: false,
+        }
+    }
+}
+
+impl AccessibilityPrefs {
+    /// Returns a sanitized copy with finite `ui_scale` clamped safely within `0.85..=1.60`
+    /// (rounded to 2 decimal places to prevent floating-point jitter).
+    pub fn normalized(&self) -> Self {
+        let raw_scale = if self.ui_scale.is_finite() {
+            self.ui_scale
+        } else {
+            1.0
+        };
+        let clamped = raw_scale.clamp(UI_SCALE_MIN, UI_SCALE_MAX);
+        let rounded = (clamped * 100.0).round() / 100.0;
+        Self {
+            colorblind_mode: self.colorblind_mode,
+            semantic_symbols: self.semantic_symbols,
+            ui_scale: rounded.clamp(UI_SCALE_MIN, UI_SCALE_MAX),
+            high_contrast: self.high_contrast,
+            strong_focus_rings: self.strong_focus_rings,
+            reduced_motion: self.reduced_motion,
+            relaxed_spacing: self.relaxed_spacing,
+        }
+    }
+
+    pub fn is_default(&self) -> bool {
+        let n = self.normalized();
+        n.colorblind_mode == ColorblindMode::None
+            && !n.semantic_symbols
+            && (n.ui_scale - 1.0).abs() < 0.005
+            && !n.high_contrast
+            && !n.strong_focus_rings
+            && !n.reduced_motion
+            && !n.relaxed_spacing
+    }
+
+    /// Number of non-default accessibility enhancements currently active (for quick summary badges).
+    pub fn active_feature_count(&self) -> usize {
+        let n = self.normalized();
+        let mut count = 0;
+        if n.colorblind_mode != ColorblindMode::None {
+            count += 1;
+        }
+        if n.semantic_symbols {
+            count += 1;
+        }
+        if (n.ui_scale - 1.0).abs() >= 0.005 {
+            count += 1;
+        }
+        if n.high_contrast {
+            count += 1;
+        }
+        if n.strong_focus_rings {
+            count += 1;
+        }
+        if n.reduced_motion {
+            count += 1;
+        }
+        if n.relaxed_spacing {
+            count += 1;
+        }
+        count
+    }
+}
+
 /// Store/DLC entitlement toggles controlling `LARP_OWNED` on launch (`PLAY.cmd:213`).
 /// Defaults match `PLAY.cmd` parity verbatim (`9PN4LLBR8RCH,9PLVSSH8849X`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -218,6 +431,9 @@ pub struct LauncherPrefs {
     /// Launcher viewport layout ergonomics on ultrawide monitors (`compact_centered` | `full_width`).
     #[serde(default = "default_ultrawide_layout")]
     pub ultrawide_layout_mode: String,
+    /// Accessibility Suite preferences (colorblind modes, semantic labels, zoom, contrast, focus, motion, spacing).
+    #[serde(default)]
+    pub accessibility: AccessibilityPrefs,
     /// UI preferences (last view, console drawer height, expert mode toggle, etc.).
     #[serde(default = "default_ui_prefs")]
     pub ui: Value,
@@ -254,6 +470,7 @@ impl Default for LauncherPrefs {
             portwatch_enabled: true,
             portwatch_update_interval: default_portwatch_interval(),
             ultrawide_layout_mode: default_ultrawide_layout(),
+            accessibility: AccessibilityPrefs::default(),
             ui: default_ui_prefs(),
         }
     }
@@ -265,7 +482,9 @@ pub fn load_prefs(paths: &LauncherPaths) -> LauncherPrefs {
     let Ok(text) = std::fs::read_to_string(&path) else {
         return LauncherPrefs::default();
     };
-    serde_json::from_str(&text).unwrap_or_default()
+    let mut prefs: LauncherPrefs = serde_json::from_str(&text).unwrap_or_default();
+    prefs.accessibility = prefs.accessibility.normalized();
+    prefs
 }
 
 pub fn save_prefs(ctx: &AppContext, prefs: &LauncherPrefs) -> ApiResult<()> {

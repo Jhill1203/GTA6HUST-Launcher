@@ -1,5 +1,7 @@
 use crate::core::paths::LauncherPaths;
+use crate::core::prefs::AccessibilityPrefs;
 use crate::ipc::protocol::{ApiError, ApiResult};
+use crate::native_ui::accessibility;
 use egui::{Color32, CornerRadius, FontFamily, FontId, Shadow, Stroke, Visuals};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -18,7 +20,7 @@ pub const RADIUS_LG: u8 = 14;
 /// Complete runtime color palette for GTA6HUST Launcher.
 /// Stored separately in `BASE_PALETTE` (raw active theme) and lock-free `ACTIVE_SLOTS`
 /// (effective palette after any accessibility/CVD transform).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ThemePalette {
     pub bg_canvas: Color32,
     pub bg_rail: Color32,
@@ -620,11 +622,24 @@ pub fn set_effective_palette(p: &ThemePalette) {
     ACTIVE_DARK_MODE.store(p.dark_mode, Ordering::Relaxed);
 }
 
-/// Updates `BASE_PALETTE` and commits effective palette slots.
-/// Accessibility integration chains `resolve_effective_palette(&base, &a11y)` here.
+/// Updates `BASE_PALETTE` and commits the accessibility-adapted effective palette atomically.
 pub fn set_base_palette(base: ThemePalette) {
-    *base_palette_lock().write().unwrap() = base.clone();
-    set_effective_palette(&base);
+    *base_palette_lock().write().unwrap() = base;
+    let a11y = accessibility::current_prefs();
+    let effective = accessibility::resolve_effective_palette(&base, &a11y);
+    set_effective_palette(&effective);
+    accessibility::publish_prefs(&a11y, &effective);
+}
+
+/// Applies updated `AccessibilityPrefs` live on top of `BASE_PALETTE`, updating lock-free slots,
+/// `egui::Style`/`Visuals`, zoom factor, focus strokes, reduced motion, and relaxed spacing.
+pub fn apply_accessibility_prefs(ctx: &egui::Context, prefs: &AccessibilityPrefs) {
+    let norm = prefs.normalized();
+    let base = base_palette();
+    let effective = accessibility::resolve_effective_palette(&base, &norm);
+    set_effective_palette(&effective);
+    accessibility::publish_prefs(&norm, &effective);
+    apply_active_theme(ctx);
 }
 
 /// Loads `theme_id` from built-ins or `.launcher/themes/*.json`, updates `BASE_PALETTE`
@@ -632,13 +647,17 @@ pub fn set_base_palette(base: ThemePalette) {
 pub fn activate_theme_by_id(paths: &LauncherPaths, theme_id: &str) -> LoadedTheme {
     let loaded = find_theme(paths, theme_id).unwrap_or_else(|| builtin_themes().remove(0));
     *active_theme_id_lock().write().unwrap() = loaded.summary.id.clone();
-    set_base_palette(loaded.palette.clone());
+    set_base_palette(loaded.palette);
     loaded
 }
 
-/// Applies the active palette to the `egui::Context` style (zero idle repaint cost).
+/// Applies the active palette + accessibility overrides to `egui::Context` style (zero idle repaint cost).
 pub fn apply_active_theme(ctx: &egui::Context) {
-    let p = active_palette();
+    let base = base_palette();
+    let a11y = accessibility::current_prefs();
+    let p = accessibility::resolve_effective_palette(&base, &a11y);
+    set_effective_palette(&p);
+    accessibility::publish_prefs(&a11y, &p);
     let mut visuals = if p.dark_mode {
         Visuals::dark()
     } else {
@@ -735,6 +754,7 @@ pub fn apply_active_theme(ctx: &egui::Context) {
         .text_styles
         .insert(egui::TextStyle::Monospace, font_mono(12.5));
 
+    accessibility::apply_accessibility_to_style(ctx, &mut style, &p, &a11y);
     ctx.set_style_of(egui_theme, style);
     ctx.request_repaint();
 }

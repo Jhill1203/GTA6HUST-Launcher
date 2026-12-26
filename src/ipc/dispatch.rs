@@ -70,6 +70,7 @@ pub fn dispatch(cmd: &str, params: Value, ctx: &AppContext) -> ApiResult<Value> 
         "monitors" => services::monitors::handle(op, params, ctx),
         "portwatch" => services::portwatch::handle(op, params, ctx),
         "runners" => services::runners::handle(op, params, ctx),
+        "accessibility" => services::accessibility::handle(op, params, ctx),
         "saves" => services::saves::handle(op, params, ctx),
         "settings" => services::settings::handle(op, params, ctx),
         _ => Err(ApiError::not_found(format!("Unknown IPC namespace: {ns}"))),

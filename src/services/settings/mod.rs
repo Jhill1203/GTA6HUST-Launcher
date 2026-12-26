@@ -35,6 +35,9 @@ pub fn handle(op: &str, params: Value, ctx: &AppContext) -> ApiResult<Value> {
         "scan_for_game" => handle_scan_for_game(params, ctx),
         "set_portwatch_schedule" => handle_set_portwatch_schedule(params, ctx),
         "set_ultrawide_layout" => handle_set_ultrawide_layout(params, ctx),
+        "get_accessibility" => crate::services::accessibility::handle_get_accessibility(ctx),
+        "set_accessibility" => crate::services::accessibility::handle_set_accessibility(params, ctx),
+        "reset_accessibility" => crate::services::accessibility::handle_reset_accessibility(ctx),
         other => Err(ApiError::not_found(format!(
             "Unknown settings command: settings:{other}"
         ))),
