@@ -113,6 +113,18 @@ pub fn discover_and_reconcile(paths: &LauncherPaths) -> ModsRegistry {
         &mut claimed_bin,
     );
 
+    // Preserve user-configured update sources across rescans and fill local versions
+    for m in &mut mods {
+        if m.update_source.is_none() {
+            if let Some(prev) = existing_by_id.get(&m.id) {
+                m.update_source = prev.update_source.clone();
+            }
+        }
+        if m.version.is_none() {
+            m.version = detect_local_mod_version(m, paths);
+        }
+    }
+
     // Stable deterministic sort: VISE Core first, then Bundles/Packages, then alphabetical
     mods.sort_by(|a, b| {
         let rank = |m: &ModRecord| -> u8 {
@@ -339,6 +351,7 @@ fn discover_vise_core(
             original_name: bundle_name.clone(),
             ..Default::default()
         },
+        update_source: None,
         notes: vec![
             "Managed by bin/.vise-install-manifest.json (read-only Integrity Doctor).".to_string(),
         ],
@@ -451,6 +464,7 @@ fn discover_vise_core(
                 original_name: bundle_name.clone(),
                 ..Default::default()
             },
+            update_source: None,
             notes: Vec::new(),
         });
     }
@@ -550,6 +564,7 @@ fn discover_vmod_manifest(
                     kind: "vmod".to_string(),
                     ..Default::default()
                 }),
+            update_source: None,
             notes,
         });
     }
@@ -749,6 +764,7 @@ fn load_vise_package_dir(
                 kind: "vise_package".to_string(),
                 ..Default::default()
             }),
+        update_source: None,
         notes,
     })
 }
@@ -978,6 +994,7 @@ fn discover_wardrobe_studio_external(
             external_backup_path: backup_path,
             ..Default::default()
         },
+        update_source: None,
         notes,
     });
 }
@@ -1271,6 +1288,7 @@ fn discover_known_bundles(
                     kind: "discovered".to_string(),
                     ..Default::default()
                 },
+                update_source: None,
                 notes: vec!["scripts/.data/drug_* state files are preserved on disable/uninstall.".to_string()],
             });
         }
@@ -1362,6 +1380,7 @@ fn discover_known_bundles(
                     .unwrap_or_else(|| now.to_string()),
                 updated_at_utc: now.to_string(),
                 source: ModSource { kind: "discovered".to_string(), ..Default::default() },
+                update_source: None,
                 notes: Vec::new(),
             });
         }
@@ -1434,6 +1453,7 @@ fn discover_known_bundles(
                     .unwrap_or_else(|| now.to_string()),
                 updated_at_utc: now.to_string(),
                 source: ModSource { kind: "discovered".to_string(), ..Default::default() },
+                update_source: None,
                 notes: Vec::new(),
             });
         }
@@ -1541,6 +1561,7 @@ fn discover_known_bundles(
                     .unwrap_or_else(|| now.to_string()),
                 updated_at_utc: now.to_string(),
                 source: ModSource { kind: "discovered".to_string(), ..Default::default() },
+                update_source: None,
                 notes: Vec::new(),
             });
         }
@@ -1632,6 +1653,7 @@ fn discover_known_bundles(
                     .unwrap_or_else(|| now.to_string()),
                 updated_at_utc: now.to_string(),
                 source: ModSource { kind: "discovered".to_string(), ..Default::default() },
+                update_source: None,
                 notes: Vec::new(),
             });
         }
@@ -1722,6 +1744,7 @@ fn discover_known_bundles(
                     .unwrap_or_else(|| now.to_string()),
                 updated_at_utc: now.to_string(),
                 source: ModSource { kind: "discovered".to_string(), ..Default::default() },
+                update_source: None,
                 notes: Vec::new(),
             });
         }
@@ -1781,6 +1804,7 @@ fn discover_known_bundles(
                 installed_at_utc: prev.map(|p| p.installed_at_utc.clone()).unwrap_or_else(|| now.to_string()),
                 updated_at_utc: now.to_string(),
                 source: ModSource { kind: "discovered".to_string(), ..Default::default() },
+                update_source: None,
                 notes: Vec::new(),
             });
         }
@@ -1857,6 +1881,7 @@ fn discover_known_bundles(
                 installed_at_utc: prev.map(|p| p.installed_at_utc.clone()).unwrap_or_else(|| now.to_string()),
                 updated_at_utc: now.to_string(),
                 source: ModSource { kind: "discovered".to_string(), ..Default::default() },
+                update_source: None,
                 notes: vec!["Controls Lab owns full 2-tier keybinding editing for bin/truekeys.ini.".to_string()],
             });
         }
@@ -1910,6 +1935,7 @@ fn discover_known_bundles(
                 installed_at_utc: prev.map(|p| p.installed_at_utc.clone()).unwrap_or_else(|| now.to_string()),
                 updated_at_utc: now.to_string(),
                 source: ModSource { kind: "discovered".to_string(), ..Default::default() },
+                update_source: None,
                 notes: Vec::new(),
             });
         }
@@ -1956,6 +1982,7 @@ fn discover_known_bundles(
                 installed_at_utc: prev.map(|p| p.installed_at_utc.clone()).unwrap_or_else(|| now.to_string()),
                 updated_at_utc: now.to_string(),
                 source: ModSource { kind: "discovered".to_string(), ..Default::default() },
+                update_source: None,
                 notes: Vec::new(),
             });
         }
@@ -2058,6 +2085,7 @@ fn discover_known_bundles(
                     installed_at_utc: prev.map(|p| p.installed_at_utc.clone()).unwrap_or_else(|| now.to_string()),
                     updated_at_utc: now.to_string(),
                     source: ModSource { kind: "discovered".to_string(), ..Default::default() },
+                    update_source: None,
                     notes: Vec::new(),
                 });
             }
@@ -2141,6 +2169,7 @@ fn discover_known_bundles(
                     installed_at_utc: prev.map(|p| p.installed_at_utc.clone()).unwrap_or_else(|| now.to_string()),
                     updated_at_utc: now.to_string(),
                     source: ModSource { kind: "discovered".to_string(), ..Default::default() },
+                    update_source: None,
                     notes: Vec::new(),
                 });
             }
@@ -2252,6 +2281,7 @@ fn discover_standalone_native_mods(
                 installed_at_utc: prev.map(|x| x.installed_at_utc.clone()).unwrap_or_else(|| now.to_string()),
                 updated_at_utc: now.to_string(),
                 source: ModSource { kind: "discovered".to_string(), ..Default::default() },
+                update_source: None,
                 notes: Vec::new(),
             });
         }
@@ -2379,6 +2409,7 @@ fn discover_standalone_plugins(
                 installed_at_utc: prev.map(|x| x.installed_at_utc.clone()).unwrap_or_else(|| now.to_string()),
                 updated_at_utc: now.to_string(),
                 source: ModSource { kind: "discovered".to_string(), ..Default::default() },
+                update_source: None,
                 notes: Vec::new(),
             });
         }
@@ -2452,6 +2483,7 @@ fn discover_standalone_scripts(
                 installed_at_utc: prev.map(|x| x.installed_at_utc.clone()).unwrap_or_else(|| now.to_string()),
                 updated_at_utc: now.to_string(),
                 source: ModSource { kind: "discovered".to_string(), ..Default::default() },
+                update_source: None,
                 notes: Vec::new(),
             });
         }
@@ -2525,6 +2557,7 @@ fn discover_standalone_stream_and_textures(
                 installed_at_utc: prev.map(|x| x.installed_at_utc.clone()).unwrap_or_else(|| now.to_string()),
                 updated_at_utc: now.to_string(),
                 source: ModSource { kind: "discovered".to_string(), ..Default::default() },
+                update_source: None,
                 notes: Vec::new(),
             });
         }
@@ -2585,6 +2618,7 @@ fn discover_standalone_stream_and_textures(
                 installed_at_utc: prev.map(|x| x.installed_at_utc.clone()).unwrap_or_else(|| now.to_string()),
                 updated_at_utc: now.to_string(),
                 source: ModSource { kind: "discovered".to_string(), ..Default::default() },
+                update_source: None,
                 notes: Vec::new(),
             });
         }
@@ -2650,6 +2684,7 @@ fn discover_standalone_stream_and_textures(
                         installed_at_utc: prev.map(|x| x.installed_at_utc.clone()).unwrap_or_else(|| now.to_string()),
                         updated_at_utc: now.to_string(),
                         source: ModSource { kind: "discovered".to_string(), ..Default::default() },
+                        update_source: None,
                         notes: Vec::new(),
                     });
                 }
@@ -2852,4 +2887,202 @@ pub fn check_inactive_loaders_for_bin_paths(
     }
 
     warnings
+}
+
+/// Detects clean installed local versions for real-world mods from embedded markers, manifests,
+/// Luau script headers, and per-mod status/log files (strictly read-only).
+fn detect_local_mod_version(mod_rec: &ModRecord, paths: &LauncherPaths) -> Option<String> {
+    let id = mod_rec.id.to_ascii_lowercase();
+
+    // 1. Kerosene: scan Kerosene.asi for `KEROSENE-VERSION:<ver>:` marker (or bundled_kerosene in vise-bundle.json)
+    if id == "kerosene" {
+        for cand in [
+            paths.bin_plugins_dir().join("Kerosene.asi"),
+            paths.bin_plugins_dir().join(".disabled").join("Kerosene.asi"),
+        ] {
+            if let Ok(bytes) = std::fs::read(&cand) {
+                let needle = b"KEROSENE-VERSION:";
+                if let Some(pos) = bytes.windows(needle.len()).position(|w| w == needle) {
+                    let rest = &bytes[pos + needle.len()..];
+                    if let Some(end) = rest.iter().position(|&b| b == b':' || b == 0) {
+                        if let Ok(ver) = std::str::from_utf8(&rest[..end]) {
+                            let clean = ver.trim();
+                            if !clean.is_empty() && clean.len() <= 32 {
+                                return Some(clean.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if let Ok(raw) = std::fs::read_to_string(paths.bin_vise_bundle()) {
+            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
+                if let Some(v) = val
+                    .get("bundled_kerosene")
+                    .and_then(|k| k.get("version"))
+                    .and_then(|v| v.as_str())
+                {
+                    let clean = v.trim().trim_start_matches(['v', 'V']);
+                    if !clean.is_empty() {
+                        return Some(clean.to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Homestead: first line of `bin/mods/Homestead/MANIFEST.txt` (`Homestead 0.3.1 | <sha>`)
+    if id == "homestead" {
+        let mf = paths.bin_mods_dir().join("Homestead").join("MANIFEST.txt");
+        if let Ok(raw) = std::fs::read_to_string(&mf) {
+            if let Some(first) = raw.lines().next() {
+                if let Some(rest) = first.trim().strip_prefix("Homestead ") {
+                    let tok = rest.split_whitespace().next().unwrap_or("").trim();
+                    if tok.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+                        return Some(tok.to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. TrueKeys: `bin/truekeys-status.txt` (`version 0.6.2`)
+    if id == "truekeys" {
+        if let Ok(raw) = std::fs::read_to_string(paths.bin_truekeys_status()) {
+            for line in raw.lines() {
+                if let Some(ver) = line.trim().strip_prefix("version ") {
+                    let v = ver.trim();
+                    if !v.is_empty() {
+                        return Some(v.to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    // 4. Luau script headers (`local MOD_VERSION = "..."`, `local VERSION = "..."`, `-- Name v1.2.3`)
+    for f in &mod_rec.owned_files {
+        if f.root == FileRoot::Bin
+            && f.rel_path.to_ascii_lowercase().ends_with(".luau")
+            && !f.rel_path.to_ascii_lowercase().contains("/lib/")
+        {
+            if let Some(abs) = f.resolve_current_path(&mod_rec.id, paths) {
+                if let Ok(raw) = std::fs::read_to_string(&abs) {
+                    for line in raw.lines().take(35) {
+                        let t = line.trim();
+                        for key in ["local MOD_VERSION", "local VERSION"] {
+                            if let Some(rest) = t.strip_prefix(key) {
+                                if let Some((_, rhs)) = rest.split_once('=') {
+                                    let cleaned = rhs
+                                        .split("--")
+                                        .next()
+                                        .unwrap_or(rhs)
+                                        .trim()
+                                        .trim_matches(['"', '\''])
+                                        .trim();
+                                    if !cleaned.is_empty()
+                                        && cleaned.chars().next().is_some_and(|c| c.is_ascii_digit())
+                                    {
+                                        return Some(cleaned.to_string());
+                                    }
+                                }
+                            }
+                        }
+                        if t.starts_with("--") {
+                            if let Some(v) = extract_version_token_from_line(t) {
+                                return Some(v);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 5. Per-mod log files (`Motels 0.8.0`, `RV Camper 0.9.0`, `GunEcho 2.0`, `Extended Trunk Outfits 1.1.2`,
+    // `Mandy's ReLove 1.4.1`, `NativeQuit` installed: v0.4.4, `district-logos 1.0.0`, `Persistent Makeup 1.0.0`, `mandy-voice 0.1.0-...`)
+    for log_rel in &mod_rec.log_sources {
+        if log_rel.eq_ignore_ascii_case("bin/vise.log") {
+            continue;
+        }
+        let abs = paths.root().join(log_rel.replace('/', "\\"));
+        let Ok(raw) = std::fs::read_to_string(&abs) else {
+            continue;
+        };
+        if id == "native-quit" {
+            for line in raw.lines().rev().take(30) {
+                if let Some(idx) = line.find("installed:") {
+                    let v = line[idx + "installed:".len()..]
+                        .trim()
+                        .trim_end_matches(')')
+                        .trim()
+                        .trim_start_matches(['v', 'V']);
+                    if !v.is_empty() && v.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+                        return Some(v.to_string());
+                    }
+                }
+                if let Some(idx) = line.find("up to date (") {
+                    let rest = &line[idx + "up to date (".len()..];
+                    let v = rest
+                        .split([',', ')'])
+                        .next()
+                        .unwrap_or("")
+                        .trim()
+                        .trim_start_matches(['v', 'V']);
+                    if !v.is_empty() && v.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+                        return Some(v.to_string());
+                    }
+                }
+            }
+        }
+        for line in raw.lines().take(8) {
+            if let Some(v) = extract_version_token_from_line(line) {
+                return Some(v);
+            }
+        }
+    }
+
+    None
+}
+
+fn extract_version_token_from_line(line: &str) -> Option<String> {
+    // Skip dates like 2026-12-24 or timestamps 20:43:22 and game build 1.0.2.1
+    for raw_tok in line.split_whitespace() {
+        let tok = raw_tok.trim_matches(|c: char| matches!(c, ',' | ';' | ')' | '(' | '|' | ':' | ']'));
+        let stripped = tok.strip_prefix('v').or_else(|| tok.strip_prefix('V')).unwrap_or(tok);
+        if stripped.eq_ignore_ascii_case("1.0.2.1") || stripped.eq_ignore_ascii_case("0.5.0") && line.contains("VISE 0.5.0") {
+            continue;
+        }
+        if stripped.contains(':') || stripped.contains('/') || stripped.len() > 28 {
+            continue;
+        }
+        // Require at least `digit.digit` and reject 4-part game builds (`1.0.2.1`) or 4-digit years (`2026.x`)
+        let mut dots = stripped.split('.');
+        let Some(p0) = dots.next() else { continue };
+        let Some(p1) = dots.next() else { continue };
+        let p2 = dots.next();
+        if dots.next().is_some() {
+            continue;
+        }
+        if p0.is_empty()
+            || p0.len() >= 4
+            || !p0.chars().all(|c| c.is_ascii_digit())
+            || p1.is_empty()
+            || !p1.chars().next().is_some_and(|c| c.is_ascii_digit())
+        {
+            continue;
+        }
+        if let Some(third) = p2 {
+            if third.is_empty() || !third.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+                continue;
+            }
+        }
+        if stripped
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+        {
+            return Some(stripped.to_string());
+        }
+    }
+    None
 }

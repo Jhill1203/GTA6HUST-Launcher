@@ -280,6 +280,9 @@ impl LauncherPaths {
     pub fn mods_registry_json(&self) -> PathBuf {
         self.launcher_data_dir().join("mods-registry.json")
     }
+    pub fn mod_updates_cache_json(&self) -> PathBuf {
+        self.launcher_data_dir().join("mod-updates-cache.json")
+    }
     pub fn launcher_prefs_json(&self) -> PathBuf {
         self.launcher_data_dir().join("launcher-prefs.json")
     }

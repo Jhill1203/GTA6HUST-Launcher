@@ -204,6 +204,28 @@ pub struct ModConfigRef {
     pub has_hotkeys: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ModUpdateSource {
+    /// GitHub Releases API (`owner/repo`).
+    GithubRelease {
+        repo: String,
+        #[serde(default)]
+        include_prereleases: bool,
+    },
+    /// Forgejo / Gitea Releases API (`api_base` e.g. `https://git.gtahub.st`, `repo` e.g. `seven/homestead`).
+    GiteaRelease {
+        api_base: String,
+        repo: String,
+        #[serde(default)]
+        include_prereleases: bool,
+    },
+    /// Custom HTTPS JSON manifest endpoint returning `{ "version": "...", "url": "...", "notes": "..." }`.
+    JsonManifest { url: String },
+    /// Explicitly disable online update checks for this single mod even when global checks are ON.
+    Disabled,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ModSource {
     pub kind: String,
@@ -250,6 +272,8 @@ pub struct ModRecord {
     pub installed_at_utc: String,
     pub updated_at_utc: String,
     pub source: ModSource,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update_source: Option<ModUpdateSource>,
     #[serde(default)]
     pub notes: Vec<String>,
 }

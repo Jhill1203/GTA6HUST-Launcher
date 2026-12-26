@@ -771,6 +771,9 @@ pub fn commit_install(
             snapshot_id: snapshot_id.clone(),
             ..Default::default()
         },
+        update_source: previous_mod_record
+            .as_ref()
+            .and_then(|p| p.update_source.clone()),
         notes: Vec::new(),
     };
 

@@ -5,9 +5,13 @@ pub mod mod_configs;
 pub mod pe_inspect;
 pub mod registry;
 pub mod toggle;
+pub mod updates;
+pub mod usage_guides;
 pub mod vmod;
 
+use crate::core::http_client::open_https_url_in_browser;
 use crate::core::ini_patch::parse_ini;
+use crate::core::prefs::load_prefs;
 use crate::ipc::dispatch::AppContext;
 use crate::ipc::protocol::{ApiError, ApiResult};
 use crate::services::mods::discovery::discover_and_reconcile;
@@ -17,8 +21,17 @@ use crate::services::mods::health::{
 };
 use crate::services::mods::installer::{CommitResolutions, cancel_install, commit_install, rollback_tx, stage_install};
 use crate::services::mods::mod_configs::{SaveModConfigParams, get_mod_config, save_mod_config};
-use crate::services::mods::registry::{LoaderKind, ModOrigin, ModsRegistry, save_registry};
+use crate::services::mods::registry::{
+    LoaderKind, ModOrigin, ModUpdateSource, ModsRegistry, save_registry,
+};
 use crate::services::mods::toggle::{toggle_mod, uninstall_mod};
+use crate::services::mods::updates::{
+    UpdateCheckStatus, check_mod_updates, load_updates_cache, resolve_effective_source,
+    set_mod_update_source, set_online_updates_enabled,
+};
+use crate::services::mods::usage_guides::{
+    build_general_usage_guide, build_mod_usage_guide, has_curated_guide,
+};
 use serde_json::{Value, json};
 
 /// IPC entry point for `mods:*`:
@@ -34,6 +47,11 @@ use serde_json::{Value, json};
 /// - `mods:get_mod_config`
 /// - `mods:save_mod_config`
 /// - `mods:get_vise_integrity`
+/// - `mods:set_online_updates_enabled`
+/// - `mods:check_updates`
+/// - `mods:set_update_source`
+/// - `mods:get_usage_guide`
+/// - `mods:open_release_url`
 pub fn handle(op: &str, params: Value, ctx: &AppContext) -> ApiResult<Value> {
     match op {
         "list" => {
@@ -70,11 +88,25 @@ pub fn handle(op: &str, params: Value, ctx: &AppContext) -> ApiResult<Value> {
                 .map(|f| inspect_owned_file_status(&target.id, f, &ctx.paths))
                 .collect();
             let dependents = toggle::find_enabled_dependents(&reg.mods, target);
+            let usage_guide = build_mod_usage_guide(target, &ctx.paths);
+            let effective_update_source = resolve_effective_source(target);
+            let prefs = load_prefs(&ctx.paths);
+            let online_update = if prefs.mod_online_update_checks {
+                load_updates_cache(&ctx.paths)
+                    .entries
+                    .get(&target.id)
+                    .cloned()
+            } else {
+                None
+            };
             Ok(json!({
                 "mod": target,
                 "runtime_health": rt,
                 "files": files_detail,
                 "enabled_dependents": dependents,
+                "usage_guide": usage_guide,
+                "effective_update_source": effective_update_source,
+                "online_update": online_update,
             }))
         }
         "stage_install" => {
@@ -182,6 +214,53 @@ pub fn handle(op: &str, params: Value, ctx: &AppContext) -> ApiResult<Value> {
             let report = check_vise_integrity(&ctx.paths)?;
             serde_json::to_value(report).map_err(|e| ApiError::internal(e.to_string()))
         }
+        "set_online_updates_enabled" => {
+            let enabled = params
+                .get("enabled")
+                .and_then(|v| v.as_bool())
+                .ok_or_else(|| ApiError::validation("Missing boolean `enabled`"))?;
+            set_online_updates_enabled(ctx, enabled)
+        }
+        "check_updates" => {
+            let mod_id = params.get("mod_id").and_then(|v| v.as_str());
+            check_mod_updates(ctx, mod_id)
+        }
+        "set_update_source" => {
+            let mod_id = params
+                .get("mod_id")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| ApiError::validation("Missing `mod_id`"))?;
+            let source: Option<ModUpdateSource> = match params.get("source") {
+                None | Some(Value::Null) => None,
+                Some(v) => Some(serde_json::from_value(v.clone()).map_err(|e| {
+                    ApiError::validation(format!("Invalid `source` update configuration: {e}"))
+                })?),
+            };
+            set_mod_update_source(ctx, mod_id, source)
+        }
+        "get_usage_guide" => {
+            let reg = discover_and_reconcile(&ctx.paths);
+            if let Some(mod_id) = params.get("mod_id").and_then(|v| v.as_str()) {
+                let target = reg
+                    .mods
+                    .iter()
+                    .find(|m| m.id.eq_ignore_ascii_case(mod_id))
+                    .ok_or_else(|| ApiError::not_found(format!("Mod `{mod_id}` not found")))?;
+                let guide = build_mod_usage_guide(target, &ctx.paths);
+                serde_json::to_value(guide).map_err(|e| ApiError::internal(e.to_string()))
+            } else {
+                let general = build_general_usage_guide(&reg.mods, &ctx.paths);
+                serde_json::to_value(general).map_err(|e| ApiError::internal(e.to_string()))
+            }
+        }
+        "open_release_url" => {
+            let url = params
+                .get("url")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| ApiError::validation("Missing `url`"))?;
+            open_https_url_in_browser(url)?;
+            Ok(json!({ "opened": true, "url": url }))
+        }
         other => Err(ApiError::not_found(format!(
             "Unknown mods command: mods:{other}"
         ))),
@@ -245,6 +324,9 @@ fn parse_commit_resolutions(params: &Value) -> ApiResult<CommitResolutions> {
 fn build_list_response(reg: &ModsRegistry, ctx: &AppContext) -> Value {
     let corpus = LogCorpus::load(&ctx.paths);
     let truekeys_active = reg.mods.iter().any(|m| m.id == "truekeys" && m.enabled);
+    let prefs = load_prefs(&ctx.paths);
+    let online_updates_enabled = prefs.mod_online_update_checks;
+    let updates_cache = load_updates_cache(&ctx.paths);
 
     let mut native_active = 0usize;
     let mut plugins_active = 0usize;
@@ -259,6 +341,16 @@ fn build_list_response(reg: &ModsRegistry, ctx: &AppContext) -> Value {
     let mut enriched = Vec::with_capacity(reg.mods.len());
     for m in &reg.mods {
         let rt = evaluate_mod_health(m, &ctx.paths, &corpus, truekeys_active);
+        let eff_source = resolve_effective_source(m);
+        let online_upd = if online_updates_enabled {
+            updates_cache.entries.get(&m.id).cloned()
+        } else {
+            None
+        };
+        let has_online_update = online_upd
+            .as_ref()
+            .is_some_and(|e| e.status == UpdateCheckStatus::UpdateAvailable);
+
         if !m.enabled {
             disabled_count += 1;
         } else {
@@ -279,7 +371,7 @@ fn build_list_response(reg: &ModsRegistry, ctx: &AppContext) -> Value {
         if rt.status == RuntimeStatusKind::Failed {
             failed_count += 1;
         }
-        if rt.update_available.is_some() {
+        if rt.update_available.is_some() || has_online_update {
             update_count += 1;
         }
 
@@ -288,6 +380,21 @@ fn build_list_response(reg: &ModsRegistry, ctx: &AppContext) -> Value {
             obj.insert(
                 "runtime_health".to_string(),
                 serde_json::to_value(&rt).unwrap_or(json!({})),
+            );
+            obj.insert(
+                "effective_update_source".to_string(),
+                serde_json::to_value(&eff_source).unwrap_or(json!({})),
+            );
+            obj.insert(
+                "online_update".to_string(),
+                online_upd
+                    .as_ref()
+                    .and_then(|e| serde_json::to_value(e).ok())
+                    .unwrap_or(Value::Null),
+            );
+            obj.insert(
+                "has_curated_guide".to_string(),
+                json!(has_curated_guide(&m.id)),
             );
             obj.insert("file_count".to_string(), json!(m.owned_files.len()));
             obj.insert(
@@ -313,6 +420,8 @@ fn build_list_response(reg: &ModsRegistry, ctx: &AppContext) -> Value {
     json!({
         "schema": reg.schema,
         "last_scanned_utc": reg.last_scanned_utc,
+        "online_updates_enabled": online_updates_enabled,
+        "last_update_check_utc": updates_cache.last_checked_utc,
         "mods": enriched,
         "transactions": reg.transactions,
         "summary": {
@@ -890,5 +999,106 @@ mod tests {
         .unwrap();
         assert_eq!(saved["changed"], true);
         assert!(std::fs::read_to_string(ctx.paths.bin_mods_dir().join("Motels.ini")).unwrap().contains("Starlet=150"));
+    }
+
+    #[test]
+    fn online_updates_toggle_custom_source_preservation_and_usage_guides_work() {
+        let (_tmp, ctx) = setup_fixture();
+        // Seed Kerosene.asi with embedded KEROSENE-VERSION marker & Homestead MANIFEST.txt + README.md
+        std::fs::write(
+            ctx.paths.bin_plugins_dir().join("Kerosene.asi"),
+            b"stubKEROSENE-VERSION:0.15.0-alpha:stub",
+        )
+        .unwrap();
+        let hs_dir = ctx.paths.bin_mods_dir().join("Homestead");
+        std::fs::create_dir_all(&hs_dir).unwrap();
+        std::fs::write(ctx.paths.bin_mods_dir().join("homestead.dll"), b"dll").unwrap();
+        std::fs::write(hs_dir.join("MANIFEST.txt"), "Homestead 0.3.1 | abcdef\n").unwrap();
+        std::fs::write(
+            hs_dir.join("README.md"),
+            "# Homestead\nPress H on foot to browse homes and garages.\n",
+        )
+        .unwrap();
+        std::fs::write(
+            ctx.paths.bin_scripts_dir().join("custom_radar.luau"),
+            "-- Custom Radar Enhancer v2.1.0\n-- Press Ctrl+Alt+R to toggle radar zoom mode.\nlocal x = 1\n",
+        )
+        .unwrap();
+
+        // 1. Default prefs have online updates ON, local versions detected cleanly
+        let list = handle("list", json!({}), &ctx).unwrap();
+        assert_eq!(list["online_updates_enabled"], true);
+        let mods_arr = list["mods"].as_array().unwrap();
+        let ker = mods_arr.iter().find(|m| m["id"] == "kerosene").unwrap();
+        assert_eq!(ker["version"], "0.15.0-alpha");
+        assert_eq!(ker["effective_update_source"]["is_builtin"], true);
+        let hs = mods_arr.iter().find(|m| m["id"] == "homestead").unwrap();
+        assert_eq!(hs["version"], "0.3.1");
+        let cr = mods_arr.iter().find(|m| m["id"] == "custom-radar").unwrap();
+        assert_eq!(cr["version"], "2.1.0");
+
+        // 2. Toggle Online Updates OFF -> mods:check_updates hard-skips with zero network calls!
+        let off = handle("set_online_updates_enabled", json!({ "enabled": false }), &ctx).unwrap();
+        assert_eq!(off["enabled"], false);
+        let chk = handle("check_updates", json!({}), &ctx).unwrap();
+        assert_eq!(chk["enabled"], false);
+        assert_eq!(chk["skipped"], true);
+        assert_eq!(chk["checked_count"], 0);
+
+        // 3. Configure custom update source on custom-radar & verify preservation across rescan!
+        let set_src = handle(
+            "set_update_source",
+            json!({
+                "mod_id": "custom-radar",
+                "source": {
+                    "kind": "github_release",
+                    "repo": "https://github.com/example-user/custom-radar",
+                    "include_prereleases": true
+                }
+            }),
+            &ctx,
+        )
+        .unwrap();
+        assert_eq!(set_src["effective_update_source"]["is_custom"], true);
+        assert_eq!(
+            set_src["update_source"]["repo"],
+            "example-user/custom-radar"
+        );
+
+        let rescanned = handle("rescan", json!({}), &ctx).unwrap();
+        let cr_after = rescanned["mods"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["id"] == "custom-radar")
+            .unwrap();
+        assert_eq!(cr_after["update_source"]["repo"], "example-user/custom-radar");
+        assert_eq!(cr_after["effective_update_source"]["is_custom"], true);
+
+        // Clearing custom update source resets cleanly
+        let cleared = handle(
+            "set_update_source",
+            json!({ "mod_id": "custom-radar", "source": null }),
+            &ctx,
+        )
+        .unwrap();
+        assert!(cleared["update_source"].is_null());
+
+        // 4. Usage Guides: general Mod Manager guide + curated Homestead + dynamic custom-radar
+        let general = handle("get_usage_guide", json!({}), &ctx).unwrap();
+        assert!(general["sections"].as_array().unwrap().len() >= 5);
+        assert!(!general["quick_hotkeys"].as_array().unwrap().is_empty());
+
+        let hs_guide = handle("get_usage_guide", json!({ "mod_id": "homestead" }), &ctx).unwrap();
+        assert_eq!(hs_guide["curated"], true);
+        assert!(hs_guide["doc_files"].as_array().unwrap().iter().any(|d| d["rel_path"] == "bin/mods/Homestead/README.md"));
+
+        let cr_guide = handle("get_usage_guide", json!({ "mod_id": "custom-radar" }), &ctx).unwrap();
+        assert_eq!(cr_guide["curated"], false);
+        assert!(cr_guide["hotkeys"].as_array().unwrap().iter().any(|h| h["keys"] == json!(["Ctrl", "Alt", "R"])));
+
+        // 5. open_release_url rejects non-HTTPS URLs cleanly
+        let bad_url = handle("open_release_url", json!({ "url": "http://example.com/bad" }), &ctx).unwrap_err();
+        assert_eq!(bad_url.code, ErrorCode::Validation);
     }
 }

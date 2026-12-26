@@ -112,6 +112,10 @@ pub struct LauncherPrefs {
     /// `None` defaults to Primary / Auto display.
     #[serde(default)]
     pub target_game_monitor: Option<String>,
+    /// Explicit ON / OFF switch for online mod update checks (default `true`).
+    /// When `false`, ZERO outbound mod update HTTP requests are ever made.
+    #[serde(default = "default_true")]
+    pub mod_online_update_checks: bool,
     /// UI preferences (last view, console drawer height, expert mode toggle, etc.).
     #[serde(default = "default_ui_prefs")]
     pub ui: Value,
@@ -134,6 +138,7 @@ impl Default for LauncherPrefs {
             entitlements: EntitlementPrefs::default(),
             graphics_presets: Vec::new(),
             target_game_monitor: None,
+            mod_online_update_checks: true,
             ui: default_ui_prefs(),
         }
     }
