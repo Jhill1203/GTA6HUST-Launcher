@@ -135,7 +135,9 @@ impl GraphicsSubTab {
             "upscaling" | "dlss" | "fg" => Some(GraphicsSubTab::Upscaling),
             "camera" | "postfx" | "world" => Some(GraphicsSubTab::Camera),
             "textures" | "shadows" => Some(GraphicsSubTab::Textures),
-            "engine" | "rt" | "untested" => Some(GraphicsSubTab::Engine),
+            "engine" | "engine_rt" | "engine_quality" | "rt" | "untested" => {
+                Some(GraphicsSubTab::Engine)
+            }
             "env" | "launch_env" | "advanced" => Some(GraphicsSubTab::LaunchEnv),
             _ => None,
         }
@@ -143,52 +145,298 @@ impl GraphicsSubTab {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum EngineAccordion {
-    RtBvh,
-    CoreQuality,
-    ShadowTuning,
-    StreamingGpu,
-    LodMatrix,
+enum EngineSection {
+    RayTracing,
+    LightingAtmospherics,
+    ShadowsOcclusion,
+    WaterReflections,
+    CharactersHairFur,
+    VehiclesWeaponsProps,
+    FoliageTerrainGeometry,
+    TexturesStreaming,
+    LodTextureScales,
+    GpuPipelineLegacy,
 }
 
-impl EngineAccordion {
-    const ALL: &'static [EngineAccordion] = &[
-        EngineAccordion::RtBvh,
-        EngineAccordion::CoreQuality,
-        EngineAccordion::ShadowTuning,
-        EngineAccordion::StreamingGpu,
-        EngineAccordion::LodMatrix,
+const LOD_WORLD_GRASS_KEYS: &[&str] = &["lod_scale", "grass_lod"];
+const GPU_PIPELINE_ACTIVE_KEYS: &[&str] = &[
+    "async_compute_enabled",
+    "transfer_queues_enabled",
+    "vrs_enabled",
+    "map_msaa",
+];
+const GPU_LEGACY_NO_READER_KEYS: &[&str] = &[
+    "texture_quality",
+    "desired_fps",
+    "graphics_quality_preset",
+    "sharpen_intensity",
+];
+
+impl EngineSection {
+    const ALL: &'static [EngineSection] = &[
+        EngineSection::RayTracing,
+        EngineSection::LightingAtmospherics,
+        EngineSection::ShadowsOcclusion,
+        EngineSection::WaterReflections,
+        EngineSection::CharactersHairFur,
+        EngineSection::VehiclesWeaponsProps,
+        EngineSection::FoliageTerrainGeometry,
+        EngineSection::TexturesStreaming,
+        EngineSection::LodTextureScales,
+        EngineSection::GpuPipelineLegacy,
     ];
 
     fn title(self) -> &'static str {
         match self {
-            EngineAccordion::RtBvh => "Ray Tracing & BVH",
-            EngineAccordion::CoreQuality => "Core Engine Quality",
-            EngineAccordion::ShadowTuning => "Shadow Fine-Tuning",
-            EngineAccordion::StreamingGpu => "Streaming, GPU Features & Misc",
-            EngineAccordion::LodMatrix => "LOD & Texture Distance Scales (15-Key Matrix)",
+            EngineSection::RayTracing => "Ray Tracing & Reflections",
+            EngineSection::LightingAtmospherics => "Lighting & Atmospherics",
+            EngineSection::ShadowsOcclusion => "Shadows & Occlusion",
+            EngineSection::WaterReflections => "Water & Reflections",
+            EngineSection::CharactersHairFur => "Characters, Hair & Fur",
+            EngineSection::VehiclesWeaponsProps => "Vehicles, Weapons & Props",
+            EngineSection::FoliageTerrainGeometry => "Foliage, Terrain & Geometry",
+            EngineSection::TexturesStreaming => "Textures & Streaming",
+            EngineSection::LodTextureScales => "LOD & Texture Distance Scales",
+            EngineSection::GpuPipelineLegacy => "GPU Pipeline & Legacy Diagnostics",
+        }
+    }
+
+    fn pill_label(self) -> &'static str {
+        match self {
+            EngineSection::RayTracing => "Ray Tracing",
+            EngineSection::LightingAtmospherics => "Lighting",
+            EngineSection::ShadowsOcclusion => "Shadows",
+            EngineSection::WaterReflections => "Water",
+            EngineSection::CharactersHairFur => "Characters & Hair",
+            EngineSection::VehiclesWeaponsProps => "Vehicles & Props",
+            EngineSection::FoliageTerrainGeometry => "Foliage & Terrain",
+            EngineSection::TexturesStreaming => "Textures & Stream",
+            EngineSection::LodTextureScales => "LOD & Mip Scales",
+            EngineSection::GpuPipelineLegacy => "GPU & Legacy",
         }
     }
 
     fn subtitle(self) -> &'static str {
         match self {
-            EngineAccordion::RtBvh => {
-                "Global illumination, RT reflections, mirrors, BVH arena, and ray-traced shadows."
+            EngineSection::RayTracing => {
+                "BVH arena, ray-traced GI, mirrors, reflections, and RT shadow cascades."
             }
-            EngineAccordion::CoreQuality => {
-                "Lighting, volumetrics, water simulation, tessellation, hair/fur, foliage, and materials."
+            EngineSection::LightingAtmospherics => {
+                "Scene lighting, volumetrics raymarch, timecycle, subsurface scattering, and SSRO."
             }
-            EngineAccordion::ShadowTuning => {
-                "Sun/local shadow cascades, grass/particle/long shadows, and screen-space shadow quality."
+            EngineSection::ShadowsOcclusion => {
+                "Sun & local shadow cascades, screen-space, height-map, grass, long, and alpha shadows."
             }
-            EngineAccordion::StreamingGpu => {
-                "Async compute, transfer queues, VRS, texture streamer caps, and legacy fields."
+            EngineSection::WaterReflections => {
+                "Water shader, lighting, surface wave simulation, tessellation, and planar/SSR reflections."
             }
-            EngineAccordion::LodMatrix => {
-                "Per-category distance multipliers (overridden by Draw Scale only when left at default)."
+            EngineSection::CharactersHairFur => {
+                "Pedestrian & prop texture limits, hair simulation/GPU budget, fur, and damage models."
+            }
+            EngineSection::VehiclesWeaponsProps => {
+                "Vehicle & weapon texture limits, high-detail vehicle count, LOD bias, decals, and particles."
+            }
+            EngineSection::FoliageTerrainGeometry => {
+                "Trees, tessellation, parallax occlusion, deformable surfaces, thin-surface light, and imposters."
+            }
+            EngineSection::TexturesStreaming => {
+                "Texture streamer quality, per-frame mip upgrades, manual mip bias, decor shift, and culling."
+            }
+            EngineSection::LodTextureScales => {
+                "World & grass draw distances plus 13 per-tier texture mip & SLOD distance multipliers."
+            }
+            EngineSection::GpuPipelineLegacy => {
+                "D3D12 async compute, transfer queues, VRS, map MSAA, and legacy no-reader diagnostics."
             }
         }
     }
+
+    fn accent_tone(self) -> BadgeTone {
+        match self {
+            EngineSection::RayTracing => BadgeTone::Pink,
+            EngineSection::LightingAtmospherics => BadgeTone::Gold,
+            EngineSection::ShadowsOcclusion => BadgeTone::Violet,
+            EngineSection::WaterReflections => BadgeTone::Teal,
+            EngineSection::CharactersHairFur => BadgeTone::Pink,
+            EngineSection::VehiclesWeaponsProps => BadgeTone::Gold,
+            EngineSection::FoliageTerrainGeometry => BadgeTone::Mint,
+            EngineSection::TexturesStreaming => BadgeTone::Teal,
+            EngineSection::LodTextureScales => BadgeTone::Violet,
+            EngineSection::GpuPipelineLegacy => BadgeTone::Neutral,
+        }
+    }
+
+    fn keys(self) -> &'static [&'static str] {
+        match self {
+            EngineSection::RayTracing => &[
+                "bvh_quality",
+                "reflection_quality",
+                "global_illumination_quality",
+                "mirror_quality",
+                "rt_directional_shadows",
+                "rt_local_shadows",
+                "rt_lod_light_shadows",
+                "rt_dynamic_shadows",
+            ],
+            EngineSection::LightingAtmospherics => &[
+                "lighting_quality",
+                "volumetrics_quality",
+                "volumetrics_lighting_quality",
+                "volumetrics_raymarch_resolution_unclamped",
+                "timecycle_quality",
+                "subsurface_scatter_quality",
+                "lens_flares_screen_res_div_exponent",
+                "ssro_sample_count",
+            ],
+            EngineSection::ShadowsOcclusion => &[
+                "directional_shadow_quality",
+                "local_shadow_quality",
+                "directional_screen_space_shadow_quality",
+                "world_height_shadow_quality",
+                "shadow_alpha_shadow_quality",
+                "shadow_alpha_tinted_shadows",
+                "shadow_grass_shadows",
+                "shadow_long_shadows",
+                "shadow_particle_shadows",
+            ],
+            EngineSection::WaterReflections => &[
+                "water_quality",
+                "water_lighting_quality",
+                "water_simulation_quality",
+                "water_surface_wave_sim_quality",
+                "water_tessellation_quality",
+                "water_reflection_ssr",
+                "water_reflection_res_x",
+                "water_reflection_res_y",
+            ],
+            EngineSection::CharactersHairFur => &[
+                "ped_max_texture_quality",
+                "ped_prop_max_texture_quality",
+                "hair_simulation_quality",
+                "hair_gpu_memory_budget",
+                "fur_display_quality",
+                "damage_models_enabled",
+            ],
+            EngineSection::VehiclesWeaponsProps => &[
+                "vehicle_max_texture_quality",
+                "vehicle_hd_count",
+                "vehicle_lod_bias",
+                "weapon_max_texture_quality",
+                "decal_quality",
+                "particle_quality",
+            ],
+            EngineSection::FoliageTerrainGeometry => &[
+                "tree_quality",
+                "tree_tessellation_enabled",
+                "tessellation",
+                "pom_quality",
+                "deepsurface_quality",
+                "alpha_transmission",
+                "imposter_quality",
+            ],
+            EngineSection::TexturesStreaming => &[
+                "texture_streaming_quality",
+                "max_tex_upgrades_per_frame",
+                "manual_mip_bias",
+                "decoration_resolution_shift",
+                "small_cull_threshold",
+            ],
+            EngineSection::LodTextureScales => &[
+                "lod_scale",
+                "grass_lod",
+                "tex_lod_scale_global",
+                "tex_lod_scale_mat_high",
+                "tex_lod_scale_mat_med",
+                "tex_lod_scale_mat_low",
+                "tex_lod_scale_buildings",
+                "tex_lod_scale_objects",
+                "tex_lod_scale_hd",
+                "tex_lod_scale_orphan_hd",
+                "tex_lod_scale_lod",
+                "tex_lod_scale_slod1",
+                "tex_lod_scale_slod2",
+                "tex_lod_scale_slod3",
+                "tex_lod_scale_slod4",
+            ],
+            EngineSection::GpuPipelineLegacy => &[
+                "async_compute_enabled",
+                "transfer_queues_enabled",
+                "vrs_enabled",
+                "map_msaa",
+                "texture_quality",
+                "desired_fps",
+                "graphics_quality_preset",
+                "sharpen_intensity",
+            ],
+        }
+    }
+
+    fn from_key_exact(key: &str) -> Option<Self> {
+        for &sec in Self::ALL {
+            if sec.keys().iter().any(|&k| k.eq_ignore_ascii_case(key)) {
+                return Some(sec);
+            }
+        }
+        None
+    }
+
+    fn key_order(self, key: &str) -> usize {
+        self.keys()
+            .iter()
+            .position(|&k| k.eq_ignore_ascii_case(key))
+            .unwrap_or(usize::MAX)
+    }
+}
+
+/// Formats the UI display label for a setting's `"default"` option as `Default (<resolved value>)`,
+/// aware of active console tier & NVIDIA DLL presence while keeping stored INI values strictly `"default"`.
+fn format_default_option_label(
+    key: &str,
+    default_display: &str,
+    tier: ConsoleTier,
+    dlss_dll_present: bool,
+) -> String {
+    let resolved: String = match key {
+        "resolution" => {
+            if tier == ConsoleTier::SeriesS {
+                "1920x1080".to_string()
+            } else {
+                "main screen".to_string()
+            }
+        }
+        "upscaler" => {
+            if dlss_dll_present {
+                "dlss".to_string()
+            } else {
+                "off".to_string()
+            }
+        }
+        "hdr_paper_white" => "203 nits".to_string(),
+        "frame_rate" => "engine 30".to_string(),
+        "gamma" => "15 · 2.4".to_string(),
+        "taa" => "engine 1".to_string(),
+        "motion_blur_limit" => "engine 16".to_string(),
+        "motion_blur_scale" => "engine 1".to_string(),
+        _ => {
+            let trimmed = default_display.trim();
+            if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("default") {
+                "engine".to_string()
+            } else if let Some(inner) = trimmed
+                .strip_prefix("engine (")
+                .and_then(|s| s.strip_suffix(')'))
+            {
+                format!("engine {}", inner.trim())
+            } else {
+                trimmed.replace(['(', ')'], "").trim().to_string()
+            }
+        }
+    };
+    let clean = if resolved.is_empty() {
+        "engine"
+    } else {
+        resolved.as_str()
+    };
+    format!("Default ({clean})")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -199,7 +447,7 @@ enum PendingConfirm {
 }
 
 const DLSS_PRESET_LABELS: &[(&str, &str)] = &[
-    ("a", "Auto (K: DLAA-Bal / M: Perf / L: UPerf)"),
+    ("a", "Default (Auto: K/M/L)"),
     ("j", "Preset J (Transformer v1)"),
     ("k", "Preset K (Transformer v2)"),
     ("l", "Preset L (Ultra Performance)"),
@@ -207,7 +455,7 @@ const DLSS_PRESET_LABELS: &[(&str, &str)] = &[
 ];
 
 const RR_PRESET_LABELS: &[(&str, &str)] = &[
-    ("a", "Auto (Preset F)"),
+    ("a", "Default (Auto: F)"),
     ("d", "Preset D"),
     ("e", "Preset E"),
     ("f", "Preset F (Default)"),
@@ -276,7 +524,8 @@ pub struct GraphicsView {
     active_tab: GraphicsSubTab,
     search_query: String,
     modified_only: bool,
-    open_accordions: BTreeSet<EngineAccordion>,
+    open_sections: BTreeSet<EngineSection>,
+    engine_section_filter: Option<EngineSection>,
     selected_preset_id: String,
 
     // Pending unsaved drafts (keyed cleanly per active console tier)
@@ -295,8 +544,8 @@ pub struct GraphicsView {
 
 impl Default for GraphicsView {
     fn default() -> Self {
-        let mut open_accordions = BTreeSet::new();
-        open_accordions.insert(EngineAccordion::RtBvh);
+        let mut open_sections = BTreeSet::new();
+        open_sections.insert(EngineSection::RayTracing);
         Self {
             schema: Vec::new(),
             advanced_env: Vec::new(),
@@ -310,7 +559,8 @@ impl Default for GraphicsView {
             active_tab: GraphicsSubTab::Display,
             search_query: String::new(),
             modified_only: false,
-            open_accordions,
+            open_sections,
+            engine_section_filter: None,
             selected_preset_id: String::new(),
             draft_tier: ConsoleTier::SeriesX,
             draft_settings: BTreeMap::new(),
@@ -368,70 +618,17 @@ impl GraphicsView {
         }
     }
 
-    fn classify_engine_accordion(s: &SchemaSetting) -> EngineAccordion {
-        match s.key.as_str() {
-            "bvh_quality"
-            | "global_illumination_quality"
-            | "reflection_quality"
-            | "mirror_quality"
-            | "rt_directional_shadows"
-            | "rt_local_shadows"
-            | "rt_dynamic_shadows"
-            | "rt_lod_light_shadows" => EngineAccordion::RtBvh,
-            "directional_shadow_quality"
-            | "local_shadow_quality"
-            | "shadow_alpha_shadow_quality"
-            | "shadow_alpha_tinted_shadows"
-            | "shadow_grass_shadows"
-            | "shadow_long_shadows"
-            | "shadow_particle_shadows"
-            | "directional_screen_space_shadow_quality"
-            | "world_height_shadow_quality" => EngineAccordion::ShadowTuning,
-            "grass_lod"
-            | "lod_scale"
-            | "tex_lod_scale_global"
-            | "tex_lod_scale_mat_high"
-            | "tex_lod_scale_mat_med"
-            | "tex_lod_scale_mat_low"
-            | "tex_lod_scale_buildings"
-            | "tex_lod_scale_objects"
-            | "tex_lod_scale_hd"
-            | "tex_lod_scale_orphan_hd"
-            | "tex_lod_scale_lod"
-            | "tex_lod_scale_slod1"
-            | "tex_lod_scale_slod2"
-            | "tex_lod_scale_slod3"
-            | "tex_lod_scale_slod4" => EngineAccordion::LodMatrix,
-            "async_compute_enabled"
-            | "transfer_queues_enabled"
-            | "vrs_enabled"
-            | "map_msaa"
-            | "damage_models_enabled"
-            | "texture_streaming_quality"
-            | "ped_max_texture_quality"
-            | "ped_prop_max_texture_quality"
-            | "vehicle_max_texture_quality"
-            | "weapon_max_texture_quality"
-            | "max_tex_upgrades_per_frame"
-            | "manual_mip_bias"
-            | "ssro_sample_count"
-            | "decoration_resolution_shift"
-            | "small_cull_threshold"
-            | "vehicle_lod_bias"
-            | "vehicle_hd_count"
-            | "lens_flares_screen_res_div_exponent"
-            | "texture_quality"
-            | "desired_fps"
-            | "graphics_quality_preset"
-            | "sharpen_intensity" => EngineAccordion::StreamingGpu,
-            _ => match s.group.as_str() {
-                "engine_rt" => EngineAccordion::RtBvh,
-                "engine_shadows" => EngineAccordion::ShadowTuning,
-                "engine_lod" => EngineAccordion::LodMatrix,
-                "engine_streaming" => EngineAccordion::StreamingGpu,
-                _ => EngineAccordion::CoreQuality,
-            },
-        }
+    fn classify_engine_section(s: &SchemaSetting) -> EngineSection {
+        EngineSection::from_key_exact(&s.key).unwrap_or(EngineSection::GpuPipelineLegacy)
+    }
+
+    fn default_label_for(&self, setting: &SchemaSetting, tier: ConsoleTier) -> String {
+        format_default_option_label(
+            &setting.key,
+            &setting.default_display,
+            tier,
+            self.disk.dlss_dlls.dlss,
+        )
     }
 
     fn is_ultrawide_resolution(res: &str) -> bool {
@@ -1731,12 +1928,19 @@ impl GraphicsView {
                     );
 
                     // Right Control Column
+                    let default_lbl = self.default_label_for(setting, state.console_tier);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if (modified || dirty) && !locked {
+                            let disk_v = self.disk_value(&setting.key);
                             let tip = if dirty {
-                                format!("Revert to disk ({})", self.disk_value(&setting.key))
+                                let disk_disp = if disk_v.eq_ignore_ascii_case("default") {
+                                    default_lbl.as_str()
+                                } else {
+                                    disk_v
+                                };
+                                format!("Revert to disk ({disk_disp})")
                             } else {
-                                "Reset to engine default".to_string()
+                                format!("Reset to {default_lbl}")
                             };
                             if ui
                                 .add(
@@ -1753,16 +1957,20 @@ impl GraphicsView {
                                 .clicked()
                             {
                                 next_value = Some(if eff_val.eq_ignore_ascii_case("default") {
-                                    self.disk_value(&setting.key).to_string()
+                                    disk_v.to_string()
                                 } else {
                                     "default".to_string()
                                 });
                             }
                         }
 
-                        if let Some(changed_val) =
-                            self.render_setting_control(ui, setting, &eff_val, ctrl_disabled)
-                        {
+                        if let Some(changed_val) = self.render_setting_control(
+                            ui,
+                            setting,
+                            &eff_val,
+                            &default_lbl,
+                            ctrl_disabled,
+                        ) {
                             next_value = Some(changed_val);
                         }
                     });
@@ -1793,6 +2001,7 @@ impl GraphicsView {
         ui: &mut Ui,
         setting: &SchemaSetting,
         eff_val: &str,
+        default_lbl: &str,
         disabled: bool,
     ) -> Option<String> {
         // Dedicated interactive sliders for first_person_fov (60..120) and gamma (0..30)
@@ -1806,38 +2015,25 @@ impl GraphicsView {
                 eff_val.parse::<i32>().unwrap_or(def_num).clamp(min_v, max_v)
             };
             let mut result: Option<String> = None;
+            ui.spacing_mut().slider_width = 115.0;
 
-            ui.horizontal(|ui| {
-                ui.spacing_mut().slider_width = 115.0;
-                if !is_default {
-                    let slider_resp = ui.add_enabled(
-                        !disabled,
-                        egui::Slider::new(&mut num, min_v..=max_v).show_value(false),
-                    );
-                    if slider_resp.changed() {
-                        result = Some(num.to_string());
-                    }
-                    let readout = if is_fov {
-                        format!("{num} deg")
-                    } else {
-                        format!("{num} ({:.2})", (num as f32) * 0.0533 + 1.6)
-                    };
-                    ui.label(
-                        RichText::new(readout)
-                            .font(theme::font_mono(11.5))
-                            .color(theme::TEXT_PRIMARY),
-                    );
-                }
-                let mode_lbl = if is_default {
-                    format!("Default ({})", setting.default_display)
-                } else {
-                    "Custom".to_string()
-                };
+            let mode_lbl = if is_default {
+                default_lbl.to_string()
+            } else {
+                "Custom".to_string()
+            };
+            let mode_tip = if is_default {
+                "Click to switch to a custom value".to_string()
+            } else {
+                format!("Click to restore {default_lbl}")
+            };
+
+            let draw_mode_btn = |ui: &mut Ui| -> Option<String> {
                 if ui
                     .add_enabled(
                         !disabled,
                         egui::Button::new(
-                            RichText::new(mode_lbl)
+                            RichText::new(&mode_lbl)
                                 .font(theme::font_semibold(11.5))
                                 .color(if is_default {
                                     theme::TEXT_SECONDARY
@@ -1860,19 +2056,70 @@ impl GraphicsView {
                         ))
                         .corner_radius(CornerRadius::same(7)),
                     )
+                    .on_hover_text(&mode_tip)
                     .clicked()
                 {
-                    result = Some(if is_default {
+                    Some(if is_default {
                         def_num.to_string()
                     } else {
                         "default".to_string()
-                    });
+                    })
+                } else {
+                    None
                 }
-            });
+            };
+
+            let readout = if is_fov {
+                format!("{num} deg")
+            } else {
+                format!("{num} ({:.2})", (num as f32) * 0.0533 + 1.6)
+            };
+
+            if ui.layout().main_dir() == egui::Direction::RightToLeft {
+                if let Some(v) = draw_mode_btn(ui) {
+                    result = Some(v);
+                }
+                if !is_default {
+                    ui.label(
+                        RichText::new(&readout)
+                            .font(theme::font_mono(11.5))
+                            .color(theme::TEXT_PRIMARY),
+                    );
+                    if ui
+                        .add_enabled(
+                            !disabled,
+                            egui::Slider::new(&mut num, min_v..=max_v).show_value(false),
+                        )
+                        .changed()
+                    {
+                        result = Some(num.to_string());
+                    }
+                }
+            } else {
+                if !is_default {
+                    if ui
+                        .add_enabled(
+                            !disabled,
+                            egui::Slider::new(&mut num, min_v..=max_v).show_value(false),
+                        )
+                        .changed()
+                    {
+                        result = Some(num.to_string());
+                    }
+                    ui.label(
+                        RichText::new(&readout)
+                            .font(theme::font_mono(11.5))
+                            .color(theme::TEXT_PRIMARY),
+                    );
+                }
+                if let Some(v) = draw_mode_btn(ui) {
+                    result = Some(v);
+                }
+            }
             return result;
         }
 
-        // Compact 3-state segmented control for off/on switches
+        // Compact 3-state segmented control for off/on switches — always shows full Default (<Value>)
         if setting.choices.len() == 2
             && setting.choices[0] == "off"
             && setting.choices[1] == "on"
@@ -1884,20 +2131,11 @@ impl GraphicsView {
             } else {
                 0
             };
-            let def_lbl = if !setting.default_display.is_empty()
-                && setting.default_display != "default"
-                && setting.default_display != "engine"
-            {
-                format!("Def ({})", setting.default_display)
-            } else {
-                "Default".to_string()
-            };
-            if widgets::segmented_control(
-                ui,
-                &mut idx,
-                &[(0, def_lbl.as_str()), (1, "Off"), (2, "On")],
-                !disabled,
-            ) {
+            let mut seg_opts = vec![(0, default_lbl), (1, "Off"), (2, "On")];
+            if ui.layout().main_dir() == egui::Direction::RightToLeft {
+                seg_opts.reverse();
+            }
+            if widgets::segmented_control(ui, &mut idx, &seg_opts, !disabled) {
                 return Some(match idx {
                     1 => "off".to_string(),
                     2 => "on".to_string(),
@@ -1907,9 +2145,12 @@ impl GraphicsView {
             return None;
         }
 
-        // Compact segmented control for short 3-4 item sets (e.g. reflex, frame_generation, taa, quality)
+        // Compact segmented control for short 2-4 item sets where full Default (<Value>) fits cleanly
+        let total_seg_chars: usize =
+            default_lbl.len() + setting.choices.iter().map(|c| c.len() + 3).sum::<usize>();
         if setting.choices.len() <= 4
             && setting.key != "resolution"
+            && total_seg_chars <= 38
             && setting.choices.iter().all(|c| c.len() <= 7)
         {
             let mut idx: usize = setting
@@ -1919,9 +2160,12 @@ impl GraphicsView {
                 .map(|i| i + 1)
                 .unwrap_or(0);
             let mut opts: Vec<(usize, &str)> = Vec::with_capacity(setting.choices.len() + 1);
-            opts.push((0, "Def"));
+            opts.push((0, default_lbl));
             for (i, c) in setting.choices.iter().enumerate() {
                 opts.push((i + 1, c.as_str()));
+            }
+            if ui.layout().main_dir() == egui::Direction::RightToLeft {
+                opts.reverse();
             }
             if widgets::segmented_control(ui, &mut idx, &opts, !disabled) {
                 return Some(if idx == 0 {
@@ -1933,14 +2177,9 @@ impl GraphicsView {
             return None;
         }
 
-        // Dropdown ComboBox for longer lists (resolution, frame_rate, HDR nits, soft shadows, etc.)
-        let def_hint = if !setting.default_display.is_empty() && setting.default_display != "default" {
-            format!("Default ({})", setting.default_display)
-        } else {
-            "Default".to_string()
-        };
+        // Dropdown ComboBox for longer lists, 4-tier quality tiers, and resolution
         let selected_text = if eff_val.eq_ignore_ascii_case("default") {
-            def_hint.clone()
+            default_lbl.to_string()
         } else if setting.key == "resolution" && Self::is_ultrawide_resolution(eff_val) {
             format!("{eff_val} (Ultrawide)")
         } else {
@@ -1950,11 +2189,11 @@ impl GraphicsView {
         let mut picked: Option<String> = None;
         ui.add_enabled_ui(!disabled, |ui| {
             ComboBox::from_id_salt(("gfx_ctrl", &setting.key))
-                .width(195.0)
+                .width(210.0)
                 .selected_text(selected_text)
                 .show_ui(ui, |ui| {
                     if ui
-                        .selectable_label(eff_val.eq_ignore_ascii_case("default"), &def_hint)
+                        .selectable_label(eff_val.eq_ignore_ascii_case("default"), default_lbl)
                         .clicked()
                     {
                         picked = Some("default".to_string());
@@ -1984,23 +2223,10 @@ impl GraphicsView {
             ui,
             BadgeTone::Pink,
             "80 Engine Quality & Ray-Tracing Settings ([untested])",
-            "Overrides Xbox Series X/S engine defaults. Reflection Quality is flagged Restart Required due to reported live-change crashes in F10.",
+            "Organized into 10 thematic engine categories overriding Xbox Series X/S defaults. Reflection Quality is flagged Restart Required due to reported live-change crashes in F10.",
             None,
         );
         ui.add_space(6.0);
-
-        ui.horizontal(|ui| {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if widgets::ghost_button(ui, "Collapse All").clicked() {
-                    self.open_accordions.clear();
-                }
-                if widgets::ghost_button(ui, "Expand All").clicked() {
-                    for &a in EngineAccordion::ALL {
-                        self.open_accordions.insert(a);
-                    }
-                }
-            });
-        });
 
         let engine_settings: Vec<SchemaSetting> = self
             .schema
@@ -2009,11 +2235,170 @@ impl GraphicsView {
             .cloned()
             .collect();
 
-        for &acc in EngineAccordion::ALL {
-            let group_all: Vec<&SchemaSetting> = engine_settings
+        let total_engine_count = engine_settings.len();
+        let total_engine_modified = engine_settings
+            .iter()
+            .filter(|s| self.is_key_modified(&s.key))
+            .count();
+
+        // Sleek Section Quick-Filter Pill Bar + Expand All / Collapse All
+        widgets::surface_card(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 7.0;
+
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("Engine Sections")
+                        .font(theme::font_semibold(12.5))
+                        .color(theme::TEXT_PRIMARY),
+                );
+                if total_engine_modified > 0 {
+                    widgets::pill_badge(
+                        ui,
+                        &format!("{total_engine_modified} customized"),
+                        BadgeTone::Teal,
+                    );
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if widgets::ghost_button(ui, "Collapse All").clicked() {
+                        self.open_sections.clear();
+                    }
+                    if widgets::ghost_button(ui, "Expand All").clicked() {
+                        self.engine_section_filter = None;
+                        for &sec in EngineSection::ALL {
+                            self.open_sections.insert(sec);
+                        }
+                    }
+                    if self.engine_section_filter.is_some()
+                        && widgets::ghost_button(ui, "Show All Sections").clicked()
+                    {
+                        self.engine_section_filter = None;
+                    }
+                });
+            });
+
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+
+                // "All (80)" pill
+                let all_active = self.engine_section_filter.is_none();
+                let all_btn = egui::Button::new(
+                    RichText::new(format!("All ({total_engine_count})"))
+                        .font(theme::font_semibold(11.5))
+                        .color(if all_active {
+                            theme::TEXT_PRIMARY
+                        } else {
+                            theme::TEXT_SECONDARY
+                        }),
+                )
+                .fill(if all_active {
+                    theme::with_alpha(theme::ACCENT_PINK, 54)
+                } else {
+                    theme::BG_SURFACE_2
+                })
+                .stroke(Stroke::new(
+                    if all_active { 1.2 } else { 1.0 },
+                    if all_active {
+                        theme::ACCENT_PINK
+                    } else {
+                        theme::BORDER_SUBTLE
+                    },
+                ))
+                .corner_radius(CornerRadius::same(14));
+                if ui.add(all_btn).clicked() {
+                    self.engine_section_filter = None;
+                }
+
+                // 10 Thematic Section Pills
+                for &sec in EngineSection::ALL {
+                    let sec_count = engine_settings
+                        .iter()
+                        .filter(|s| Self::classify_engine_section(s) == sec)
+                        .count();
+                    let sec_mod = engine_settings
+                        .iter()
+                        .filter(|s| {
+                            Self::classify_engine_section(s) == sec && self.is_key_modified(&s.key)
+                        })
+                        .count();
+                    let sec_dirty = engine_settings
+                        .iter()
+                        .filter(|s| {
+                            Self::classify_engine_section(s) == sec && self.is_key_dirty(&s.key)
+                        })
+                        .count();
+                    let selected = self.engine_section_filter == Some(sec);
+                    let lbl = if sec_dirty > 0 {
+                        format!("{} ({sec_count}) *", sec.pill_label())
+                    } else if sec_mod > 0 {
+                        format!("{} ({sec_count} · {sec_mod})", sec.pill_label())
+                    } else {
+                        format!("{} ({sec_count})", sec.pill_label())
+                    };
+                    let tone = sec.accent_tone();
+                    let (fill, stroke, text_col) = if selected {
+                        (
+                            tone.fill(),
+                            Stroke::new(1.3, tone.accent()),
+                            theme::TEXT_PRIMARY,
+                        )
+                    } else if sec_dirty > 0 {
+                        (
+                            BadgeTone::Gold.fill(),
+                            Stroke::new(1.0, BadgeTone::Gold.border()),
+                            theme::ACCENT_GOLD,
+                        )
+                    } else if sec_mod > 0 {
+                        (
+                            BadgeTone::Teal.fill(),
+                            Stroke::new(1.0, BadgeTone::Teal.border()),
+                            theme::ACCENT_TEAL,
+                        )
+                    } else {
+                        (
+                            theme::BG_SURFACE_2,
+                            Stroke::new(1.0, theme::BORDER_SUBTLE),
+                            theme::TEXT_SECONDARY,
+                        )
+                    };
+                    let btn = egui::Button::new(
+                        RichText::new(lbl)
+                            .font(theme::font_semibold(11.5))
+                            .color(text_col),
+                    )
+                    .fill(fill)
+                    .stroke(stroke)
+                    .corner_radius(CornerRadius::same(14));
+                    if ui
+                        .add(btn)
+                        .on_hover_text(format!("{} — {}", sec.title(), sec.subtitle()))
+                        .clicked()
+                    {
+                        if selected {
+                            self.engine_section_filter = None;
+                        } else {
+                            self.engine_section_filter = Some(sec);
+                            self.open_sections.insert(sec);
+                        }
+                    }
+                }
+            });
+        });
+
+        ui.add_space(6.0);
+
+        let mut rendered_any_section = false;
+        for (idx, &sec) in EngineSection::ALL.iter().enumerate() {
+            if self.engine_section_filter.is_some_and(|f| f != sec) {
+                continue;
+            }
+
+            let mut group_all: Vec<&SchemaSetting> = engine_settings
                 .iter()
-                .filter(|s| Self::classify_engine_accordion(s) == acc)
+                .filter(|s| Self::classify_engine_section(s) == sec)
                 .collect();
+            group_all.sort_by_key(|s| sec.key_order(&s.key));
+
             let filtered: Vec<SchemaSetting> = group_all
                 .iter()
                 .filter(|s| self.matches_setting_filter(s))
@@ -2023,6 +2408,7 @@ impl GraphicsView {
             if self.modified_only && filtered.is_empty() {
                 continue;
             }
+            rendered_any_section = true;
 
             let custom_count = group_all
                 .iter()
@@ -2032,26 +2418,30 @@ impl GraphicsView {
                 .iter()
                 .filter(|s| self.is_key_dirty(&s.key))
                 .count();
-            let is_open = self.open_accordions.contains(&acc) || self.modified_only;
+            let is_open = self.open_sections.contains(&sec)
+                || self.engine_section_filter == Some(sec)
+                || self.modified_only;
+            let section_accent = if dirty_count > 0 {
+                theme::ACCENT_GOLD
+            } else if custom_count > 0 {
+                theme::ACCENT_TEAL
+            } else {
+                sec.accent_tone().accent()
+            };
 
-            widgets::surface_card(ui, |ui| {
+            widgets::accent_card(ui, section_accent, |ui| {
                 ui.set_min_width(ui.available_width());
                 let arrow = if is_open { "v" } else { ">" };
                 let header_clicked = ui
                     .horizontal(|ui| {
                         let btn = egui::Button::new(
-                            RichText::new(format!("{arrow}  {}", acc.title()))
+                            RichText::new(format!("{arrow}  {}. {}", idx + 1, sec.title()))
                                 .font(theme::font_display(14.5))
                                 .color(theme::TEXT_PRIMARY),
                         )
                         .fill(Color32::TRANSPARENT)
                         .stroke(Stroke::NONE);
                         let resp = ui.add(btn);
-                        ui.label(
-                            RichText::new(acc.subtitle())
-                                .font(theme::font_body(11.5))
-                                .color(theme::TEXT_MUTED),
-                        );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             widgets::pill_badge(
                                 ui,
@@ -2077,27 +2467,206 @@ impl GraphicsView {
                     })
                     .inner;
 
+                ui.label(
+                    RichText::new(sec.subtitle())
+                        .font(theme::font_body(11.5))
+                        .color(theme::TEXT_MUTED),
+                );
+
                 if header_clicked {
-                    if self.open_accordions.contains(&acc) {
-                        self.open_accordions.remove(&acc);
+                    if self.open_sections.contains(&sec) {
+                        self.open_sections.remove(&sec);
                     } else {
-                        self.open_accordions.insert(acc);
+                        self.open_sections.insert(sec);
                     }
                 }
 
                 if is_open {
-                    ui.add_space(6.0);
-                    if acc == EngineAccordion::LodMatrix {
-                        self.render_lod_matrix(ui, &filtered, state);
-                    } else {
-                        for s in &filtered {
-                            self.render_setting_row(ui, s, false, state);
-                            ui.add_space(5.0);
+                    ui.add_space(7.0);
+                    match sec {
+                        EngineSection::LodTextureScales => {
+                            self.render_lod_section(ui, &filtered, state);
+                        }
+                        EngineSection::GpuPipelineLegacy => {
+                            self.render_gpu_pipeline_legacy_section(ui, &filtered, state);
+                        }
+                        _ => {
+                            for s in &filtered {
+                                self.render_setting_row(ui, s, false, state);
+                                ui.add_space(5.0);
+                            }
                         }
                     }
                 }
             });
             ui.add_space(6.0);
+        }
+
+        if !rendered_any_section {
+            if widgets::empty_state(
+                ui,
+                "No Modified Engine Quality Settings",
+                "All 80 [untested] Engine Quality & RT settings are currently at engine defaults.",
+                Some("Show All Settings"),
+            ) {
+                self.modified_only = false;
+                self.engine_section_filter = None;
+            }
+        }
+    }
+
+    fn render_lod_section(
+        &mut self,
+        ui: &mut Ui,
+        items: &[SchemaSetting],
+        state: &mut SharedAppState,
+    ) {
+        let world_grass: Vec<SchemaSetting> = items
+            .iter()
+            .filter(|s| {
+                LOD_WORLD_GRASS_KEYS
+                    .iter()
+                    .any(|&k| k.eq_ignore_ascii_case(&s.key))
+            })
+            .cloned()
+            .collect();
+        let tex_slod: Vec<SchemaSetting> = items
+            .iter()
+            .filter(|s| {
+                !LOD_WORLD_GRASS_KEYS
+                    .iter()
+                    .any(|&k| k.eq_ignore_ascii_case(&s.key))
+            })
+            .cloned()
+            .collect();
+
+        if !world_grass.is_empty() {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("World & Grass LOD")
+                        .font(theme::font_semibold(12.5))
+                        .color(theme::TEXT_PRIMARY),
+                );
+                widgets::pill_badge(
+                    ui,
+                    &format!("{} keys", world_grass.len()),
+                    BadgeTone::Violet,
+                );
+                ui.label(
+                    RichText::new("Scaled by Draw Distance Scale only when left at Default (engine).")
+                        .font(theme::font_body(11.0))
+                        .color(theme::TEXT_MUTED),
+                );
+            });
+            ui.add_space(4.0);
+            self.render_lod_matrix(ui, &world_grass, state);
+            ui.add_space(8.0);
+        }
+
+        if !tex_slod.is_empty() {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("Texture Mip / SLOD Tiers")
+                        .font(theme::font_semibold(12.5))
+                        .color(theme::TEXT_PRIMARY),
+                );
+                widgets::pill_badge(ui, &format!("{} keys", tex_slod.len()), BadgeTone::Teal);
+                ui.label(
+                    RichText::new("Near-to-far texture streaming distance multipliers.")
+                        .font(theme::font_body(11.0))
+                        .color(theme::TEXT_MUTED),
+                );
+            });
+            ui.add_space(4.0);
+            self.render_lod_matrix(ui, &tex_slod, state);
+        }
+    }
+
+    fn render_gpu_pipeline_legacy_section(
+        &mut self,
+        ui: &mut Ui,
+        items: &[SchemaSetting],
+        state: &mut SharedAppState,
+    ) {
+        let active_gpu: Vec<SchemaSetting> = items
+            .iter()
+            .filter(|s| {
+                GPU_PIPELINE_ACTIVE_KEYS
+                    .iter()
+                    .any(|&k| k.eq_ignore_ascii_case(&s.key))
+                    || (!s.no_reader
+                        && !GPU_LEGACY_NO_READER_KEYS
+                            .iter()
+                            .any(|&k| k.eq_ignore_ascii_case(&s.key)))
+            })
+            .cloned()
+            .collect();
+        let legacy_no_reader: Vec<SchemaSetting> = items
+            .iter()
+            .filter(|s| {
+                !GPU_PIPELINE_ACTIVE_KEYS
+                    .iter()
+                    .any(|&k| k.eq_ignore_ascii_case(&s.key))
+                    && (s.no_reader
+                        || GPU_LEGACY_NO_READER_KEYS
+                            .iter()
+                            .any(|&k| k.eq_ignore_ascii_case(&s.key)))
+            })
+            .cloned()
+            .collect();
+
+        if !active_gpu.is_empty() {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("D3D12 GPU Pipeline")
+                        .font(theme::font_semibold(12.5))
+                        .color(theme::TEXT_PRIMARY),
+                );
+                widgets::pill_badge(
+                    ui,
+                    &format!("{} keys", active_gpu.len()),
+                    BadgeTone::Teal,
+                );
+            });
+            ui.add_space(4.0);
+            for s in &active_gpu {
+                self.render_setting_row(ui, s, false, state);
+                ui.add_space(5.0);
+            }
+        }
+
+        if !legacy_no_reader.is_empty() {
+            ui.add_space(6.0);
+            Frame::new()
+                .fill(theme::BG_CANVAS)
+                .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                .corner_radius(CornerRadius::same(9))
+                .inner_margin(Margin::symmetric(12, 10))
+                .show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            RichText::new("Legacy Engine Keys (No Active Reader)")
+                                .font(theme::font_semibold(12.5))
+                                .color(theme::TEXT_SECONDARY),
+                        );
+                        widgets::pill_badge(
+                            ui,
+                            &format!("{} diagnostic keys", legacy_no_reader.len()),
+                            BadgeTone::Muted,
+                        );
+                    });
+                    ui.label(
+                        RichText::new("Exposed for settings.ini completeness; no active runtime reader was found for these 4 keys in this Hustler build.")
+                            .font(theme::font_body(11.0))
+                            .color(theme::TEXT_MUTED),
+                    );
+                    ui.add_space(6.0);
+                    for s in &legacy_no_reader {
+                        self.render_setting_row(ui, s, false, state);
+                        ui.add_space(5.0);
+                    }
+                });
         }
     }
 
@@ -2108,6 +2677,7 @@ impl GraphicsView {
         state: &mut SharedAppState,
     ) {
         let locked = state.is_game_running();
+        let tier = state.console_tier;
         let mut pending_change: Option<(String, String)> = None;
 
         for chunk in items.chunks(2) {
@@ -2116,6 +2686,7 @@ impl GraphicsView {
                     let eff = self.effective_value(&s.key);
                     let dirty = self.is_key_dirty(&s.key);
                     let modified = self.is_key_modified(&s.key);
+                    let def_lbl = self.default_label_for(s, tier);
                     let border = if dirty {
                         BadgeTone::Gold.border()
                     } else if modified {
@@ -2150,25 +2721,27 @@ impl GraphicsView {
                                     |ui| {
                                         if (modified || dirty)
                                             && !locked
-                                            && widgets::ghost_button(ui, "Def").clicked()
+                                            && widgets::ghost_button(ui, "Reset")
+                                                .on_hover_text(format!("Reset to {def_lbl}"))
+                                                .clicked()
                                         {
                                             pending_change =
                                                 Some((s.key.clone(), "default".to_string()));
                                         }
                                         let sel_txt = if eff.eq_ignore_ascii_case("default") {
-                                            "Default".to_string()
+                                            def_lbl.clone()
                                         } else {
                                             format!("{eff}x")
                                         };
                                         ui.add_enabled_ui(!locked, |ui| {
                                             ComboBox::from_id_salt(("gfx_lod", &s.key))
-                                                .width(102.0)
+                                                .width(138.0)
                                                 .selected_text(sel_txt)
                                                 .show_ui(ui, |ui| {
                                                     if ui
                                                         .selectable_label(
                                                             eff.eq_ignore_ascii_case("default"),
-                                                            "Default",
+                                                            &def_lbl,
                                                         )
                                                         .clicked()
                                                     {
@@ -2442,21 +3015,19 @@ impl GraphicsView {
                         .color(theme::TEXT_SECONDARY),
                 );
                 ui.horizontal(|ui| {
+                    let default_env_lbl = format!("Default ({baseline})");
                     let sel_lbl = if eff.is_empty() {
-                        format!("Use Baseline ({baseline})")
+                        default_env_lbl.clone()
                     } else {
                         eff.clone()
                     };
                     ui.add_enabled_ui(!locked, |ui| {
                         ComboBox::from_id_salt(("gfx_env", var))
-                            .width(180.0)
+                            .width(195.0)
                             .selected_text(sel_lbl)
                             .show_ui(ui, |ui| {
                                 if ui
-                                    .selectable_label(
-                                        eff.is_empty(),
-                                        format!("Use Baseline ({baseline})"),
-                                    )
+                                    .selectable_label(eff.is_empty(), &default_env_lbl)
                                     .clicked()
                                 {
                                     changed = Some(String::new());
@@ -2471,7 +3042,12 @@ impl GraphicsView {
                                 }
                             });
                     });
-                    if overridden && !locked && widgets::ghost_button(ui, "Clear").clicked() {
+                    if overridden
+                        && !locked
+                        && widgets::ghost_button(ui, "Reset")
+                            .on_hover_text(format!("Reset to {default_env_lbl}"))
+                            .clicked()
+                    {
                         changed = Some(String::new());
                     }
                 });
@@ -2706,6 +3282,11 @@ impl LauncherView for GraphicsView {
         if let Some(ref ss) = state.screenshot_state {
             if let Some(tab) = GraphicsSubTab::from_str_opt(ss) {
                 self.active_tab = tab;
+                if tab == GraphicsSubTab::Engine {
+                    self.engine_section_filter = None;
+                    self.open_sections.clear();
+                    self.open_sections.insert(EngineSection::RayTracing);
+                }
             }
         }
         self.request_reload(state, !self.schema_loaded);
@@ -3234,5 +3815,168 @@ impl LauncherView for GraphicsView {
             });
 
         self.render_modals(ui.ctx(), state);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::services::graphics::schema::{SettingPage, build_settings_schema};
+    use std::collections::HashSet;
+
+    #[test]
+    fn engine_sections_cover_all_80_untested_keys_without_gaps_or_duplicates() {
+        assert_eq!(EngineSection::ALL.len(), 10);
+
+        let mut mapped_keys: HashSet<&'static str> = HashSet::new();
+        let mut total_entries = 0usize;
+        for &sec in EngineSection::ALL {
+            for &key in sec.keys() {
+                total_entries += 1;
+                assert!(
+                    mapped_keys.insert(key),
+                    "Duplicate key `{key}` mapped in EngineSection::{sec:?}"
+                );
+            }
+        }
+        assert_eq!(total_entries, 80, "10 Engine sections must contain exactly 80 keys");
+
+        let schema = build_settings_schema();
+        let untested: Vec<_> = schema
+            .iter()
+            .filter(|s| s.page == SettingPage::Untested)
+            .collect();
+        assert_eq!(untested.len(), 80);
+
+        for s in &untested {
+            let sec = EngineSection::from_key_exact(s.key);
+            assert!(
+                sec.is_some(),
+                "Untested schema key `{}` is missing from all 10 EngineSection buckets",
+                s.key
+            );
+        }
+
+        let schema_keys: HashSet<&str> = untested.iter().map(|s| s.key).collect();
+        for &k in &mapped_keys {
+            assert!(
+                schema_keys.contains(k),
+                "EngineSection maps unknown non-untested key `{k}`"
+            );
+        }
+
+        // Verify Section 9 LOD sub-groups (2 World/Grass + 13 Texture Mip/SLOD = 15)
+        let lod_keys = EngineSection::LodTextureScales.keys();
+        assert_eq!(lod_keys.len(), 15);
+        assert_eq!(LOD_WORLD_GRASS_KEYS.len(), 2);
+        for &wk in LOD_WORLD_GRASS_KEYS {
+            assert!(lod_keys.contains(&wk));
+        }
+
+        // Verify Section 10 GPU Pipeline + Legacy No-Reader sub-groups (4 + 4 = 8)
+        let gpu_keys = EngineSection::GpuPipelineLegacy.keys();
+        assert_eq!(gpu_keys.len(), 8);
+        assert_eq!(GPU_PIPELINE_ACTIVE_KEYS.len(), 4);
+        assert_eq!(GPU_LEGACY_NO_READER_KEYS.len(), 4);
+        for &ak in GPU_PIPELINE_ACTIVE_KEYS {
+            assert!(gpu_keys.contains(&ak));
+            assert!(!GPU_LEGACY_NO_READER_KEYS.contains(&ak));
+        }
+        for &lk in GPU_LEGACY_NO_READER_KEYS {
+            assert!(gpu_keys.contains(&lk));
+        }
+    }
+
+    #[test]
+    fn format_default_option_label_formats_every_schema_key_cleanly() {
+        let schema = build_settings_schema();
+        assert_eq!(schema.len(), 133);
+
+        for s in &schema {
+            for tier in [ConsoleTier::SeriesX, ConsoleTier::SeriesS] {
+                for dlss in [true, false] {
+                    let lbl = format_default_option_label(s.key, s.default_display, tier, dlss);
+                    assert!(
+                        lbl.starts_with("Default (") && lbl.ends_with(')'),
+                        "Key `{}` produced invalid Default label: `{lbl}`",
+                        s.key
+                    );
+                    let inner = &lbl["Default (".len()..lbl.len() - 1];
+                    assert!(!inner.trim().is_empty(), "Empty Default inner text for `{}`", s.key);
+                    assert!(
+                        !inner.contains('(') && !inner.contains(')'),
+                        "Nested parentheses in Default label for `{}`: `{lbl}`",
+                        s.key
+                    );
+                }
+            }
+        }
+
+        // Explicit spot checks for key console-tier / hardware / unit overrides
+        assert_eq!(
+            format_default_option_label("resolution", "main screen", ConsoleTier::SeriesX, true),
+            "Default (main screen)"
+        );
+        assert_eq!(
+            format_default_option_label("resolution", "main screen", ConsoleTier::SeriesS, true),
+            "Default (1920x1080)"
+        );
+        assert_eq!(
+            format_default_option_label("display_mode", "borderless", ConsoleTier::SeriesX, true),
+            "Default (borderless)"
+        );
+        assert_eq!(
+            format_default_option_label("frame_rate", "engine (30)", ConsoleTier::SeriesX, true),
+            "Default (engine 30)"
+        );
+        assert_eq!(
+            format_default_option_label("upscaler", "dlss (when DLL present)", ConsoleTier::SeriesX, true),
+            "Default (dlss)"
+        );
+        assert_eq!(
+            format_default_option_label("upscaler", "dlss (when DLL present)", ConsoleTier::SeriesX, false),
+            "Default (off)"
+        );
+        assert_eq!(
+            format_default_option_label("upscaler_mode", "quality", ConsoleTier::SeriesX, true),
+            "Default (quality)"
+        );
+        assert_eq!(
+            format_default_option_label("upscaler_sharpening", "0.2", ConsoleTier::SeriesX, true),
+            "Default (0.2)"
+        );
+        assert_eq!(
+            format_default_option_label("hdr_paper_white", "203", ConsoleTier::SeriesX, true),
+            "Default (203 nits)"
+        );
+        assert_eq!(
+            format_default_option_label("sun_shadow_sharpness", "800", ConsoleTier::SeriesX, true),
+            "Default (800)"
+        );
+        assert_eq!(
+            format_default_option_label("gamma", "engine (15)", ConsoleTier::SeriesX, true),
+            "Default (15 · 2.4)"
+        );
+        assert_eq!(
+            format_default_option_label("first_person_fov", "game", ConsoleTier::SeriesX, true),
+            "Default (game)"
+        );
+        assert_eq!(
+            format_default_option_label("bvh_quality", "engine", ConsoleTier::SeriesX, true),
+            "Default (engine)"
+        );
+        assert_eq!(
+            format_default_option_label("bvh_quality", "console tier", ConsoleTier::SeriesX, true),
+            "Default (console tier)"
+        );
+
+        assert_eq!(
+            GraphicsSubTab::from_str_opt("engine_rt"),
+            Some(GraphicsSubTab::Engine)
+        );
+        assert_eq!(
+            GraphicsSubTab::from_str_opt("monitors"),
+            Some(GraphicsSubTab::Display)
+        );
     }
 }
