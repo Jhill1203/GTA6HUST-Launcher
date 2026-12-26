@@ -22,6 +22,7 @@ pub enum Route {
     Graphics,
     Controls,
     Mods,
+    Saves,
     Diagnostics,
 }
 
@@ -32,6 +33,7 @@ impl Route {
         Route::Graphics,
         Route::Controls,
         Route::Mods,
+        Route::Saves,
         Route::Diagnostics,
     ];
 
@@ -42,6 +44,7 @@ impl Route {
             Route::Graphics => "graphics",
             Route::Controls => "controls",
             Route::Mods => "mods",
+            Route::Saves => "saves",
             Route::Diagnostics => "diagnostics",
         }
     }
@@ -53,6 +56,7 @@ impl Route {
             "graphics" | "gfx" => Some(Route::Graphics),
             "controls" | "input" | "bindings" => Some(Route::Controls),
             "mods" | "mod" => Some(Route::Mods),
+            "saves" | "save" | "save-vault" | "save_vault" => Some(Route::Saves),
             "diagnostics" | "diag" | "logs" | "backups" | "setup" => Some(Route::Diagnostics),
             _ => None,
         }
@@ -65,6 +69,7 @@ impl Route {
             Route::Graphics => "Graphics Studio",
             Route::Controls => "Controls Lab",
             Route::Mods => "Mod Manager",
+            Route::Saves => "Saves",
             Route::Diagnostics => "Diagnostics & Backups",
         }
     }
@@ -95,6 +100,7 @@ pub struct NavBadgeCounts {
     pub controls_conflicts: usize,
     pub mods_active: usize,
     pub mods_warnings: usize,
+    pub saves_warning: bool,
     pub diag_alerts: usize,
 }
 

@@ -26,6 +26,7 @@ use crate::native_ui::views::graphics::GraphicsView;
 use crate::native_ui::views::home::HomeView;
 use crate::native_ui::views::mods::ModsView;
 use crate::native_ui::views::runners::RunnersView;
+use crate::native_ui::views::saves::SavesView;
 use crate::native_ui::widgets::BadgeTone;
 use crate::services::runners::ResolvedRunnerSpec;
 use crossbeam_channel::Receiver;
@@ -58,12 +59,13 @@ pub struct LauncherApp {
     key_capture: Option<HwndKeyCapture>,
     force_closing: bool,
 
-    // All 6 native views
+    // All native views
     home_view: HomeView,
     runners_view: RunnersView,
     graphics_view: GraphicsView,
     controls_view: ControlsView,
     mods_view: ModsView,
+    saves_view: SavesView,
     diagnostics_view: DiagnosticsView,
 
     // Automated Screenshot QA state machine
@@ -123,6 +125,7 @@ impl LauncherApp {
             graphics_view: GraphicsView::default(),
             controls_view: ControlsView::default(),
             mods_view: ModsView::default(),
+            saves_view: SavesView::default(),
             diagnostics_view: DiagnosticsView::default(),
             screenshot_job,
             screenshot_started_at: Instant::now(),
@@ -155,6 +158,7 @@ impl LauncherApp {
             Route::Graphics => self.graphics_view.on_enter(&mut self.state),
             Route::Controls => self.controls_view.on_enter(&mut self.state),
             Route::Mods => self.mods_view.on_enter(&mut self.state),
+            Route::Saves => self.saves_view.on_enter(&mut self.state),
             Route::Diagnostics => self.diagnostics_view.on_enter(&mut self.state),
         }
     }
@@ -323,6 +327,7 @@ impl LauncherApp {
         self.graphics_view.on_event(event, payload, &mut self.state);
         self.controls_view.on_event(event, payload, &mut self.state);
         self.mods_view.on_event(event, payload, &mut self.state);
+        self.saves_view.on_event(event, payload, &mut self.state);
         self.diagnostics_view
             .on_event(event, payload, &mut self.state);
     }
@@ -776,6 +781,10 @@ impl LauncherApp {
             dispatch_view(Route::Mods, &mut |st| {
                 let _ = mods_view.on_rpc_response(&msg, st);
             });
+            let saves_view = &mut self.saves_view;
+            dispatch_view(Route::Saves, &mut |st| {
+                let _ = saves_view.on_rpc_response(&msg, st);
+            });
             let diagnostics_view = &mut self.diagnostics_view;
             dispatch_view(Route::Diagnostics, &mut |st| {
                 let _ = diagnostics_view.on_rpc_response(&msg, st);
@@ -787,9 +796,20 @@ impl LauncherApp {
         if let Some(next_route) = self.state.pending_route.take() {
             let prev_route = self.state.active_route;
             self.state.active_route = next_route;
-            if prev_route == Route::Diagnostics && next_route != Route::Diagnostics {
-                self.diagnostics_view
-                    .on_event("__route_leave", &Value::Null, &mut self.state);
+            if prev_route != next_route {
+                match prev_route {
+                    Route::Home => self.home_view.on_leave(&mut self.state),
+                    Route::Runners => self.runners_view.on_leave(&mut self.state),
+                    Route::Graphics => self.graphics_view.on_leave(&mut self.state),
+                    Route::Controls => self.controls_view.on_leave(&mut self.state),
+                    Route::Mods => self.mods_view.on_leave(&mut self.state),
+                    Route::Saves => self.saves_view.on_leave(&mut self.state),
+                    Route::Diagnostics => {
+                        self.diagnostics_view
+                            .on_event("__route_leave", &Value::Null, &mut self.state);
+                        self.diagnostics_view.on_leave(&mut self.state);
+                    }
+                }
             }
             self.trigger_view_enter(next_route);
         }
@@ -801,6 +821,7 @@ impl LauncherApp {
             self.graphics_view.discard_draft(&mut self.state);
             self.controls_view.discard_draft(&mut self.state);
             self.mods_view.discard_draft(&mut self.state);
+            self.saves_view.discard_draft(&mut self.state);
             self.diagnostics_view.discard_draft(&mut self.state);
             self.state.dirty_drafts.clear();
             self.state.app_ctx.dirty.store(false, Ordering::Relaxed);
@@ -812,6 +833,7 @@ impl LauncherApp {
             self.graphics_view.save_draft(&mut self.state);
             self.controls_view.save_draft(&mut self.state);
             self.mods_view.save_draft(&mut self.state);
+            self.saves_view.save_draft(&mut self.state);
             self.diagnostics_view.save_draft(&mut self.state);
             self.state.dirty_drafts.clear();
             self.state.app_ctx.dirty.store(false, Ordering::Relaxed);
@@ -1085,6 +1107,9 @@ impl LauncherApp {
                                 self.state.nav_badges.mods_warnings.to_string(),
                                 theme::ACCENT_GOLD,
                             )),
+                            Route::Saves if self.state.nav_badges.saves_warning => {
+                                Some(("!".to_string(), theme::ACCENT_CRIMSON))
+                            }
                             Route::Diagnostics if self.state.nav_badges.diag_alerts > 0 => Some((
                                 self.state.nav_badges.diag_alerts.to_string(),
                                 theme::ACCENT_GOLD,
@@ -1625,6 +1650,7 @@ impl eframe::App for LauncherApp {
                     Route::Graphics => self.graphics_view.ui(ui, &mut self.state),
                     Route::Controls => self.controls_view.ui(ui, &mut self.state),
                     Route::Mods => self.mods_view.ui(ui, &mut self.state),
+                    Route::Saves => self.saves_view.ui(ui, &mut self.state),
                     Route::Diagnostics => self.diagnostics_view.ui(ui, &mut self.state),
                 }
             });

@@ -4,6 +4,7 @@ pub mod graphics;
 pub mod home;
 pub mod mods;
 pub mod runners;
+pub mod saves;
 
 use crate::native_ui::bridge::RpcResponseMsg;
 use crate::native_ui::state::SharedAppState;
@@ -15,6 +16,9 @@ use serde_json::Value;
 pub trait LauncherView {
     /// Called when the user navigates onto this view (trigger async RPC refresh here).
     fn on_enter(&mut self, state: &mut SharedAppState);
+
+    /// Called when navigating away from this view to release transient caches cleanly.
+    fn on_leave(&mut self, _state: &mut SharedAppState) {}
 
     /// Called for every drained RPC response. Return `true` if this view consumed it.
     fn on_rpc_response(&mut self, msg: &RpcResponseMsg, state: &mut SharedAppState) -> bool;

@@ -299,6 +299,31 @@ pub fn paint_nav_icon(
                 }
             }
         }
+        Route::Saves => {
+            // Crisp save disk / vault outline (outer body + top shutter + bottom label)
+            let outer = Rect::from_center_size(center, Vec2::new(12.0, 12.0));
+            painter.rect_stroke(outer, CornerRadius::same(2), stroke, StrokeKind::Inside);
+            let shutter = Rect::from_min_max(
+                Pos2::new(center.x - 3.2, center.y - 6.0),
+                Pos2::new(center.x + 2.4, center.y - 1.5),
+            );
+            painter.rect_stroke(
+                shutter,
+                CornerRadius::same(1),
+                Stroke::new(1.2, color),
+                StrokeKind::Inside,
+            );
+            let label = Rect::from_min_max(
+                Pos2::new(center.x - 3.6, center.y + 1.0),
+                Pos2::new(center.x + 3.6, center.y + 5.8),
+            );
+            painter.rect_stroke(
+                label,
+                CornerRadius::same(1),
+                Stroke::new(1.2, color),
+                StrokeKind::Inside,
+            );
+        }
         Route::Diagnostics => {
             // Heartbeat / pulse line inside frame
             let pts = vec![
