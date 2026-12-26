@@ -3,6 +3,7 @@ pub mod diagnostics;
 pub mod graphics;
 pub mod home;
 pub mod mods;
+pub mod portwatch;
 pub mod runners;
 pub mod saves;
 
@@ -17,7 +18,7 @@ pub trait LauncherView {
     /// Called when the user navigates onto this view (trigger async RPC refresh here).
     fn on_enter(&mut self, state: &mut SharedAppState);
 
-    /// Called when navigating away from this view to release transient caches cleanly.
+    /// Called when the user navigates away from this view to release/shrink transient caches cleanly.
     fn on_leave(&mut self, _state: &mut SharedAppState) {}
 
     /// Called for every drained RPC response. Return `true` if this view consumed it.

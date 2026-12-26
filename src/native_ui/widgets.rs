@@ -324,6 +324,19 @@ pub fn paint_nav_icon(
                 StrokeKind::Inside,
             );
         }
+        Route::PortWatch => {
+            // PortWatch VI circular progress ring + telemetry sweep arc + center dot
+            painter.circle_stroke(center, 6.2, Stroke::new(1.3, theme::with_alpha(color, 110)));
+            let segs = 12usize;
+            let mut arc_pts = Vec::with_capacity(segs + 1);
+            for i in 0..=segs {
+                let a = -std::f32::consts::FRAC_PI_2
+                    + (std::f32::consts::PI * 1.45) * (i as f32 / segs as f32);
+                arc_pts.push(Pos2::new(center.x + 6.2 * a.cos(), center.y + 6.2 * a.sin()));
+            }
+            painter.add(Shape::line(arc_pts, Stroke::new(2.0, color)));
+            painter.circle_filled(center, 2.0, color);
+        }
         Route::Diagnostics => {
             // Heartbeat / pulse line inside frame
             let pts = vec![

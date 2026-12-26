@@ -25,6 +25,7 @@ use crate::native_ui::views::diagnostics::DiagnosticsView;
 use crate::native_ui::views::graphics::GraphicsView;
 use crate::native_ui::views::home::HomeView;
 use crate::native_ui::views::mods::ModsView;
+use crate::native_ui::views::portwatch::PortWatchView;
 use crate::native_ui::views::runners::RunnersView;
 use crate::native_ui::views::saves::SavesView;
 use crate::native_ui::widgets::BadgeTone;
@@ -66,6 +67,7 @@ pub struct LauncherApp {
     controls_view: ControlsView,
     mods_view: ModsView,
     saves_view: SavesView,
+    portwatch_view: PortWatchView,
     diagnostics_view: DiagnosticsView,
 
     // Automated Screenshot QA state machine
@@ -126,6 +128,7 @@ impl LauncherApp {
             controls_view: ControlsView::default(),
             mods_view: ModsView::default(),
             saves_view: SavesView::default(),
+            portwatch_view: PortWatchView::default(),
             diagnostics_view: DiagnosticsView::default(),
             screenshot_job,
             screenshot_started_at: Instant::now(),
@@ -159,6 +162,7 @@ impl LauncherApp {
             Route::Controls => self.controls_view.on_enter(&mut self.state),
             Route::Mods => self.mods_view.on_enter(&mut self.state),
             Route::Saves => self.saves_view.on_enter(&mut self.state),
+            Route::PortWatch => self.portwatch_view.on_enter(&mut self.state),
             Route::Diagnostics => self.diagnostics_view.on_enter(&mut self.state),
         }
     }
@@ -191,6 +195,7 @@ impl LauncherApp {
                 HostEvent::ForceClose => {
                     self.force_closing = true;
                     self.state.app_ctx.locks.stop();
+                    self.state.app_ctx.portwatch_scheduler.stop_and_join();
                     ctx.send_viewport_cmd(ViewportCommand::Close);
                 }
                 HostEvent::ScreenshotReady => {
@@ -317,6 +322,43 @@ impl LauncherApp {
                     self.state.refresh_monitors();
                 }
             }
+            "portwatch_updated" => {
+                if let Some(unread) = payload.get("unread_count").and_then(|v| v.as_u64()) {
+                    self.state.nav_badges.portwatch_updates = unread as usize;
+                }
+                let from_bg = payload
+                    .get("from_background")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let has_new = payload
+                    .get("has_new_changes")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                if from_bg && has_new {
+                    let unread = self.state.nav_badges.portwatch_updates;
+                    self.state.push_toast(
+                        BadgeTone::Teal,
+                        "PortWatch VI Updated",
+                        format!("{unread} tracked change(s) detected on portwatch-vi.xyz."),
+                    );
+                }
+            }
+            "portwatch_schedule_changed" => {
+                if let Some(en) = payload.get("enabled").and_then(|v| v.as_bool()) {
+                    self.state.prefs.portwatch_enabled = en;
+                }
+                if let Some(iv) = payload
+                    .get("update_interval")
+                    .or_else(|| payload.get("interval"))
+                    .and_then(|v| v.as_str())
+                {
+                    self.state.prefs.portwatch_update_interval = iv.to_string();
+                }
+                self.state
+                    .app_ctx
+                    .portwatch_scheduler
+                    .notify_schedule_changed();
+            }
             _ => {}
         }
 
@@ -328,6 +370,7 @@ impl LauncherApp {
         self.controls_view.on_event(event, payload, &mut self.state);
         self.mods_view.on_event(event, payload, &mut self.state);
         self.saves_view.on_event(event, payload, &mut self.state);
+        self.portwatch_view.on_event(event, payload, &mut self.state);
         self.diagnostics_view
             .on_event(event, payload, &mut self.state);
     }
@@ -627,6 +670,13 @@ impl LauncherApp {
                         }
                     }
                 }
+                "global:portwatch_state" => {
+                    if let Ok(ref val) = msg.result {
+                        if let Some(unread) = val.get("unread_count").and_then(|v| v.as_u64()) {
+                            self.state.nav_badges.portwatch_updates = unread as usize;
+                        }
+                    }
+                }
                 "global:monitors_set" => match &msg.result {
                     Ok(val) => {
                         if let Some(snap) = MonitorStateSnapshot::parse_from_value(val) {
@@ -785,6 +835,10 @@ impl LauncherApp {
             dispatch_view(Route::Saves, &mut |st| {
                 let _ = saves_view.on_rpc_response(&msg, st);
             });
+            let portwatch_view = &mut self.portwatch_view;
+            dispatch_view(Route::PortWatch, &mut |st| {
+                let _ = portwatch_view.on_rpc_response(&msg, st);
+            });
             let diagnostics_view = &mut self.diagnostics_view;
             dispatch_view(Route::Diagnostics, &mut |st| {
                 let _ = diagnostics_view.on_rpc_response(&msg, st);
@@ -804,10 +858,11 @@ impl LauncherApp {
                     Route::Controls => self.controls_view.on_leave(&mut self.state),
                     Route::Mods => self.mods_view.on_leave(&mut self.state),
                     Route::Saves => self.saves_view.on_leave(&mut self.state),
+                    Route::PortWatch => self.portwatch_view.on_leave(&mut self.state),
                     Route::Diagnostics => {
+                        self.diagnostics_view.on_leave(&mut self.state);
                         self.diagnostics_view
                             .on_event("__route_leave", &Value::Null, &mut self.state);
-                        self.diagnostics_view.on_leave(&mut self.state);
                     }
                 }
             }
@@ -822,6 +877,7 @@ impl LauncherApp {
             self.controls_view.discard_draft(&mut self.state);
             self.mods_view.discard_draft(&mut self.state);
             self.saves_view.discard_draft(&mut self.state);
+            self.portwatch_view.discard_draft(&mut self.state);
             self.diagnostics_view.discard_draft(&mut self.state);
             self.state.dirty_drafts.clear();
             self.state.app_ctx.dirty.store(false, Ordering::Relaxed);
@@ -834,6 +890,7 @@ impl LauncherApp {
             self.controls_view.save_draft(&mut self.state);
             self.mods_view.save_draft(&mut self.state);
             self.saves_view.save_draft(&mut self.state);
+            self.portwatch_view.save_draft(&mut self.state);
             self.diagnostics_view.save_draft(&mut self.state);
             self.state.dirty_drafts.clear();
             self.state.app_ctx.dirty.store(false, Ordering::Relaxed);
@@ -842,6 +899,7 @@ impl LauncherApp {
                 DiffConfirmContext::WindowClose => {
                     self.force_closing = true;
                     self.state.app_ctx.locks.stop();
+                    self.state.app_ctx.portwatch_scheduler.stop_and_join();
                     ctx.send_viewport_cmd(ViewportCommand::Close);
                 }
                 DiffConfirmContext::LaunchGame { mode } => {
@@ -1109,6 +1167,12 @@ impl LauncherApp {
                             )),
                             Route::Saves if self.state.nav_badges.saves_warning => {
                                 Some(("!".to_string(), theme::ACCENT_CRIMSON))
+                            }
+                            Route::PortWatch if self.state.nav_badges.portwatch_updates > 0 => {
+                                Some((
+                                    self.state.nav_badges.portwatch_updates.to_string(),
+                                    theme::ACCENT_TEAL,
+                                ))
                             }
                             Route::Diagnostics if self.state.nav_badges.diag_alerts > 0 => Some((
                                 self.state.nav_badges.diag_alerts.to_string(),
@@ -1651,6 +1715,7 @@ impl eframe::App for LauncherApp {
                     Route::Controls => self.controls_view.ui(ui, &mut self.state),
                     Route::Mods => self.mods_view.ui(ui, &mut self.state),
                     Route::Saves => self.saves_view.ui(ui, &mut self.state),
+                    Route::PortWatch => self.portwatch_view.ui(ui, &mut self.state),
                     Route::Diagnostics => self.diagnostics_view.ui(ui, &mut self.state),
                 }
             });
@@ -1677,6 +1742,7 @@ impl eframe::App for LauncherApp {
             &self.state.app_ctx,
         );
         self.state.app_ctx.locks.stop();
+        self.state.app_ctx.portwatch_scheduler.stop_and_join();
         self.key_capture = None;
     }
 }

@@ -98,10 +98,12 @@ fn main() -> anyhow::Result<()> {
         *app_ctx.crash_recovery_note.lock().unwrap() = Some(note);
     }
 
-    // Initial read-only snapshot + adaptive 2000ms idle / 500ms active lock monitor.
+    // Initial read-only snapshot + adaptive 2000ms idle / 500ms active lock monitor
+    // + zero-idle-CPU PortWatch VI daily background scheduler (never during screenshot QA).
     app_ctx.locks.refresh_now();
     if screenshot_job.is_none() {
         app_ctx.locks.start_background_poll(emitter);
+        app_ctx.portwatch_scheduler.start(Arc::clone(&app_ctx));
     }
 
     let rpc = Arc::new(RpcClient::start(Arc::clone(&app_ctx), 4));

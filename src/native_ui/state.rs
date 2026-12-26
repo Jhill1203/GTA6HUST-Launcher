@@ -23,6 +23,7 @@ pub enum Route {
     Controls,
     Mods,
     Saves,
+    PortWatch,
     Diagnostics,
 }
 
@@ -34,6 +35,7 @@ impl Route {
         Route::Controls,
         Route::Mods,
         Route::Saves,
+        Route::PortWatch,
         Route::Diagnostics,
     ];
 
@@ -45,6 +47,7 @@ impl Route {
             Route::Controls => "controls",
             Route::Mods => "mods",
             Route::Saves => "saves",
+            Route::PortWatch => "portwatch",
             Route::Diagnostics => "diagnostics",
         }
     }
@@ -57,6 +60,7 @@ impl Route {
             "controls" | "input" | "bindings" => Some(Route::Controls),
             "mods" | "mod" => Some(Route::Mods),
             "saves" | "save" | "save-vault" | "save_vault" => Some(Route::Saves),
+            "portwatch" | "portwatch-vi" | "pw" | "tracker" => Some(Route::PortWatch),
             "diagnostics" | "diag" | "logs" | "backups" | "setup" => Some(Route::Diagnostics),
             _ => None,
         }
@@ -70,6 +74,7 @@ impl Route {
             Route::Controls => "Controls Lab",
             Route::Mods => "Mod Manager",
             Route::Saves => "Saves",
+            Route::PortWatch => "PortWatch VI",
             Route::Diagnostics => "Diagnostics & Backups",
         }
     }
@@ -101,6 +106,7 @@ pub struct NavBadgeCounts {
     pub mods_active: usize,
     pub mods_warnings: usize,
     pub saves_warning: bool,
+    pub portwatch_updates: usize,
     pub diag_alerts: usize,
 }
 
@@ -574,6 +580,8 @@ impl SharedAppState {
             "runners:get_active_spec",
             json!({ "console": self.console_tier.as_str() }),
         );
+        self.rpc
+            .call("global:portwatch_state", "portwatch:get_state", json!({}));
         self.refresh_monitors();
     }
 
