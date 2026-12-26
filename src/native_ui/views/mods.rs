@@ -7,7 +7,13 @@ use crate::native_ui::widgets::BadgeTone;
 use crate::native_ui::{theme, widgets};
 use crate::services::mods::health::{IntegrityFileStatus, RuntimeHealth, RuntimeStatusKind, ViseIntegrityReport};
 use crate::services::mods::mod_configs::ConfigFieldSchema;
-use crate::services::mods::registry::{LoaderKind, ModConfigRef, ModOrigin, ModRecord, ModTransactionSummary};
+use crate::services::mods::registry::{
+    LoaderKind, ModConfigRef, ModOrigin, ModRecord, ModTransactionSummary, ModUpdateSource,
+};
+use crate::services::mods::updates::{
+    EffectiveUpdateSource, ModUpdateCheckEntry, UpdateCheckStatus,
+};
+use crate::services::mods::usage_guides::{ModManagerUsageGuide, ModUsageGuide};
 use egui::{
     Align2, Area, Color32, ComboBox, CornerRadius, Frame, Id, Margin, Order, Pos2, Rect, RichText,
     ScrollArea, Sense, Stroke, StrokeKind, TextEdit, Ui, Vec2, Window,
@@ -77,6 +83,7 @@ impl ModSort {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DetailTab {
     Overview,
+    HowToUse,
     Manifest,
 }
 
@@ -84,6 +91,9 @@ enum DetailTab {
 struct ModItemView {
     record: ModRecord,
     runtime_health: RuntimeHealth,
+    effective_update_source: EffectiveUpdateSource,
+    online_update: Option<ModUpdateCheckEntry>,
+    has_curated_guide: bool,
     file_count: usize,
     total_bytes: u64,
     dependents: Vec<String>,
@@ -107,6 +117,9 @@ struct ModDetailsCacheEntry {
     files: Vec<DetailedFileItem>,
     enabled_dependents: Vec<String>,
     runtime_health: RuntimeHealth,
+    usage_guide: Option<ModUsageGuide>,
+    effective_update_source: Option<EffectiveUpdateSource>,
+    online_update: Option<ModUpdateCheckEntry>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -211,6 +224,47 @@ struct ViseIntegrityModalState {
     filter: ViseFilter,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum GeneralGuideTab {
+    #[default]
+    Workflow,
+    Hotkeys,
+}
+
+#[derive(Debug, Clone, Default)]
+struct GeneralGuideModalState {
+    open: bool,
+    loading: bool,
+    error: Option<String>,
+    tab: GeneralGuideTab,
+    search: String,
+    guide: Option<ModManagerUsageGuide>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum UpdateSourceKindChoice {
+    DefaultBuiltin,
+    Github,
+    Gitea,
+    JsonManifest,
+    Disabled,
+}
+
+#[derive(Debug, Clone)]
+struct UpdateSourceModalState {
+    mod_id: String,
+    mod_name: String,
+    mode: UpdateSourceKindChoice,
+    repo: String,
+    api_base: String,
+    manifest_url: String,
+    include_prereleases: bool,
+    has_builtin: bool,
+    builtin_label: String,
+    saving: bool,
+    error: Option<String>,
+}
+
 pub struct ModsView {
     loaded_once: bool,
     loading: bool,
@@ -218,6 +272,12 @@ pub struct ModsView {
     mods: Vec<ModItemView>,
     transactions: Vec<ModTransactionSummary>,
     summary: ModsSummary,
+
+    // Online Mod Updates (Toggleable ON/OFF)
+    online_updates_enabled: bool,
+    last_update_check_utc: Option<String>,
+    checking_updates: bool,
+    toggling_online_updates: bool,
 
     filter: ModFilter,
     sort: ModSort,
@@ -230,6 +290,7 @@ pub struct ModsView {
     // Banners & Modals
     install_modal: ModInstallModal,
     screenshot_modal_opened: bool,
+    screenshot_guide_mod_id: Option<String>,
     recent_rollback_banner: Option<(String, String)>, // (tx_id, mod_name)
     inactive_loader_banner: Option<InactiveLoaderBanner>,
     truekeys_prompt: Option<TrueKeysDisablePrompt>,
@@ -242,6 +303,8 @@ pub struct ModsView {
     config_editor: Option<ModConfigEditorState>,
     vise_modal: ViseIntegrityModalState,
     rollback_modal_open: bool,
+    general_guide_modal: GeneralGuideModalState,
+    update_source_modal: Option<UpdateSourceModalState>,
 }
 
 impl Default for ModsView {
@@ -256,6 +319,10 @@ impl Default for ModsView {
                 luau_max_scripts: 64,
                 ..Default::default()
             },
+            online_updates_enabled: true,
+            last_update_check_utc: None,
+            checking_updates: false,
+            toggling_online_updates: false,
             filter: ModFilter::All,
             sort: ModSort::Health,
             search: String::new(),
@@ -265,6 +332,7 @@ impl Default for ModsView {
             busy_mod_id: None,
             install_modal: ModInstallModal::default(),
             screenshot_modal_opened: false,
+            screenshot_guide_mod_id: None,
             recent_rollback_banner: None,
             inactive_loader_banner: None,
             truekeys_prompt: None,
@@ -276,6 +344,8 @@ impl Default for ModsView {
             config_editor: None,
             vise_modal: ViseIntegrityModalState::default(),
             rollback_modal_open: false,
+            general_guide_modal: GeneralGuideModalState::default(),
+            update_source_modal: None,
         }
     }
 }
@@ -349,6 +419,97 @@ impl ModsView {
         self.vise_modal.loading = true;
         self.vise_modal.error = None;
         state.rpc.call("mods:get_vise_integrity", "mods:get_vise_integrity", json!({}));
+    }
+
+    fn open_general_guide(&mut self, state: &SharedAppState) {
+        self.general_guide_modal.open = true;
+        self.general_guide_modal.loading = true;
+        self.general_guide_modal.error = None;
+        state.rpc.call("mods:get_usage_guide:general", "mods:get_usage_guide", json!({}));
+    }
+
+    fn open_update_source_modal(&mut self, item: &ModItemView) {
+        let builtin = crate::services::mods::updates::builtin_update_source(&item.record.id);
+        let (has_builtin, builtin_label) = match builtin {
+            Some(ref b) => (true, crate::services::mods::updates::describe_update_source(b).0),
+            None => (false, "None (not configured by default)".to_string()),
+        };
+
+        let mut mode = UpdateSourceKindChoice::DefaultBuiltin;
+        let mut repo = String::new();
+        let mut api_base = "https://git.gtahub.st".to_string();
+        let mut manifest_url = String::new();
+        let mut include_prereleases = false;
+
+        if let Some(ref custom) = item.record.update_source {
+            match custom {
+                ModUpdateSource::GithubRelease {
+                    repo: r,
+                    include_prereleases: pre,
+                } => {
+                    mode = UpdateSourceKindChoice::Github;
+                    repo = r.clone();
+                    include_prereleases = *pre;
+                }
+                ModUpdateSource::GiteaRelease {
+                    api_base: b,
+                    repo: r,
+                    include_prereleases: pre,
+                } => {
+                    mode = UpdateSourceKindChoice::Gitea;
+                    api_base = b.clone();
+                    repo = r.clone();
+                    include_prereleases = *pre;
+                }
+                ModUpdateSource::JsonManifest { url } => {
+                    mode = UpdateSourceKindChoice::JsonManifest;
+                    manifest_url = url.clone();
+                }
+                ModUpdateSource::Disabled => {
+                    mode = UpdateSourceKindChoice::Disabled;
+                }
+            }
+        } else if let Some(ref b) = builtin {
+            // Prefill hints from builtin when switching tabs
+            match b {
+                ModUpdateSource::GithubRelease {
+                    repo: r,
+                    include_prereleases: pre,
+                } => {
+                    repo = r.clone();
+                    include_prereleases = *pre;
+                }
+                ModUpdateSource::GiteaRelease {
+                    api_base: base,
+                    repo: r,
+                    include_prereleases: pre,
+                } => {
+                    api_base = base.clone();
+                    repo = r.clone();
+                    include_prereleases = *pre;
+                }
+                ModUpdateSource::JsonManifest { url } => {
+                    manifest_url = url.clone();
+                }
+                ModUpdateSource::Disabled => {}
+            }
+        } else {
+            mode = UpdateSourceKindChoice::Github;
+        }
+
+        self.update_source_modal = Some(UpdateSourceModalState {
+            mod_id: item.record.id.clone(),
+            mod_name: item.record.display_name.clone(),
+            mode,
+            repo,
+            api_base,
+            manifest_url,
+            include_prereleases,
+            has_builtin,
+            builtin_label,
+            saving: false,
+            error: None,
+        });
     }
 
     fn begin_toggle_mod(&mut self, item: &ModItemView, target_enabled: bool, state: &mut SharedAppState) {
@@ -571,15 +732,38 @@ impl ModsView {
                     .get("total_bytes")
                     .and_then(|v| v.as_u64())
                     .unwrap_or_else(|| record.owned_files.iter().map(|f| f.size_bytes).sum());
+                let effective_update_source: EffectiveUpdateSource = entry
+                    .get("effective_update_source")
+                    .and_then(|v| serde_json::from_value(v.clone()).ok())
+                    .unwrap_or_else(|| crate::services::mods::updates::resolve_effective_source(&record));
+                let online_update: Option<ModUpdateCheckEntry> = entry
+                    .get("online_update")
+                    .filter(|v| !v.is_null())
+                    .and_then(|v| serde_json::from_value(v.clone()).ok());
+                let has_curated_guide = entry
+                    .get("has_curated_guide")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
                 parsed_mods.push(ModItemView {
                     record,
                     runtime_health,
+                    effective_update_source,
+                    online_update,
+                    has_curated_guide,
                     file_count,
                     total_bytes,
                     dependents: Vec::new(),
                 });
             }
         }
+
+        if let Some(en) = val.get("online_updates_enabled").and_then(|v| v.as_bool()) {
+            self.online_updates_enabled = en;
+        }
+        self.last_update_check_utc = val
+            .get("last_update_check_utc")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string());
 
         self.transactions = val
             .get("transactions")
@@ -660,15 +844,44 @@ impl ModsView {
             );
         }
 
-        // Open deterministic preview modal if automated screenshot QA asked for `mod_install`
+        // Open deterministic preview state if automated screenshot QA asked for `mod_install` or `how_to_use`
         if state.active_route == Route::Mods {
             if state.screenshot_state.as_deref() == Some("mod_install")
                 && !self.screenshot_modal_opened
             {
                 self.screenshot_modal_opened = true;
                 self.install_modal.open_screenshot_preview();
+                state.view_ready_for_screenshot = true;
+            } else if state.screenshot_state.as_deref() == Some("how_to_use")
+                && !self.screenshot_modal_opened
+            {
+                self.screenshot_modal_opened = true;
+                // Prefer a flagship curated mod with rich hotkeys so the How to Use tab showcases keycaps
+                let preferred = [
+                    "homestead",
+                    "kerosene",
+                    "vice-hustling",
+                    "love-lock",
+                    "driving-overhaul",
+                    "vise-core",
+                ];
+                let picked = preferred
+                    .iter()
+                    .find_map(|id| self.mods.iter().find(|m| m.record.id == *id))
+                    .or_else(|| self.mods.first())
+                    .map(|m| m.record.id.clone());
+                if let Some(mid) = picked {
+                    self.expanded_ids.clear();
+                    self.expanded_ids.insert(mid.clone());
+                    self.detail_tabs.insert(mid.clone(), DetailTab::HowToUse);
+                    self.screenshot_guide_mod_id = Some(mid.clone());
+                    self.request_details(&mid, state);
+                } else {
+                    state.view_ready_for_screenshot = true;
+                }
+            } else {
+                state.view_ready_for_screenshot = true;
             }
-            state.view_ready_for_screenshot = true;
         }
     }
 
@@ -732,6 +945,8 @@ impl ModsView {
                     "Failed"
                 } else if self.summary.warnings > 0 {
                     "Warn"
+                } else if self.summary.updates > 0 {
+                    "Updates"
                 } else {
                     "Clean"
                 },
@@ -743,13 +958,123 @@ impl ModsView {
                     BadgeTone::Mint
                 },
                 &format!(
-                    "{} warn, {} update(s) in logs",
+                    "{} warn, {} update(s)",
                     self.summary.warnings + self.summary.failed,
                     self.summary.updates
                 ),
                 None,
             );
         });
+    }
+
+    fn render_updates_and_guide_bar(&mut self, ui: &mut Ui, state: &mut SharedAppState) {
+        let border = if self.online_updates_enabled {
+            theme::with_alpha(theme::ACCENT_TEAL, 115)
+        } else {
+            theme::with_alpha(theme::ACCENT_GOLD, 95)
+        };
+        Frame::new()
+            .fill(theme::BG_SURFACE_1)
+            .stroke(Stroke::new(1.0, border))
+            .corner_radius(CornerRadius::same(theme::RADIUS_MD))
+            .inner_margin(Margin::symmetric(14, 9))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    // Online Updates explicit ON / OFF switch
+                    let mut en_val = self.online_updates_enabled;
+                    let sw_resp =
+                        widgets::toggle_switch(ui, &mut en_val, !self.toggling_online_updates);
+                    if sw_resp.changed() {
+                        self.toggling_online_updates = true;
+                        self.online_updates_enabled = en_val;
+                        state.rpc.call(
+                            "mods:set_online_updates_enabled",
+                            "mods:set_online_updates_enabled",
+                            json!({ "enabled": en_val }),
+                        );
+                    }
+
+                    ui.label(
+                        RichText::new("Online Mod Updates")
+                            .font(theme::font_semibold(12.5))
+                            .color(theme::TEXT_PRIMARY),
+                    );
+
+                    if self.online_updates_enabled {
+                        widgets::pill_badge(ui, "ON", BadgeTone::Mint);
+                        let status_txt = if self.checking_updates {
+                            "Checking configured upstream feeds...".to_string()
+                        } else if let Some(ref ts) = self.last_update_check_utc {
+                            format!("Last checked: {}", short_timestamp(ts))
+                        } else {
+                            "Ready (WinHTTP HTTPS-only, 6s timeout)".to_string()
+                        };
+                        ui.label(
+                            RichText::new(status_txt)
+                                .font(theme::font_mono(11.0))
+                                .color(theme::TEXT_MUTED),
+                        );
+                    } else {
+                        widgets::pill_badge(ui, "OFF (Offline - 0 Requests)", BadgeTone::Gold);
+                        ui.label(
+                            RichText::new("Strictly offline — zero outbound network checks")
+                                .font(theme::font_body(11.5))
+                                .color(theme::TEXT_SECONDARY),
+                        );
+                    }
+
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if widgets::accent_button(ui, "How to Use Mods", BadgeTone::Violet)
+                            .clicked()
+                        {
+                            self.open_general_guide(state);
+                        }
+
+                        let can_check = self.online_updates_enabled && !self.checking_updates;
+                        let lbl = if self.checking_updates {
+                            "Checking..."
+                        } else {
+                            "Check Updates"
+                        };
+                        let check_btn = ui
+                            .add_enabled(
+                                can_check,
+                                egui::Button::new(
+                                    RichText::new(lbl)
+                                        .font(theme::font_semibold(12.0))
+                                        .color(if can_check {
+                                            theme::ACCENT_TEAL
+                                        } else {
+                                            theme::TEXT_MUTED
+                                        }),
+                                )
+                                .fill(if can_check {
+                                    BadgeTone::Teal.fill()
+                                } else {
+                                    theme::BG_SURFACE_2
+                                })
+                                .stroke(Stroke::new(
+                                    1.0,
+                                    if can_check {
+                                        BadgeTone::Teal.border()
+                                    } else {
+                                        theme::BORDER_SUBTLE
+                                    },
+                                ))
+                                .corner_radius(CornerRadius::same(8)),
+                            )
+                            .on_disabled_hover_text(if !self.online_updates_enabled {
+                                "Online Mod Updates is OFF — toggle it ON to check GitHub/Forgejo/JSON feeds."
+                            } else {
+                                "Update check already in progress..."
+                            });
+                        if check_btn.clicked() {
+                            self.checking_updates = true;
+                            state.rpc.call("mods:check_updates", "mods:check_updates", json!({}));
+                        }
+                    });
+                });
+            });
     }
 
     fn render_dropzone_bar(&mut self, ui: &mut Ui, state: &mut SharedAppState) {
@@ -948,16 +1273,18 @@ impl ModsView {
         };
 
         let mut want_toggle_expand = false;
+        let mut want_open_guide = false;
         let mut want_open_manifest = false;
         let mut want_open_config = false;
         let mut want_uninstall = false;
+        let mut want_open_release_url: Option<String> = None;
         let mut toggled_to: Option<bool> = None;
 
         widgets::accent_card(ui, accent, |ui| {
             ui.set_min_width(ui.available_width());
             let card_avail = ui.available_width();
-            let right_reserve = if item.record.config_files.is_empty() { 205.0 } else { 292.0 };
-            let title_col_w = (card_avail - right_reserve - 42.0).max(240.0);
+            let right_reserve = if item.record.config_files.is_empty() { 265.0 } else { 348.0 };
+            let title_col_w = (card_avail - right_reserve - 42.0).max(220.0);
             ui.horizontal(|ui| {
                 // Expand chevron button (pure vector triangle, zero tofu!)
                 let (chev_rect, chev_resp) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::click());
@@ -1050,8 +1377,74 @@ impl ModsView {
                             let (h_lbl, h_tone) = health_badge(&item.record, &rt);
                             widgets::pill_badge(ui, h_lbl, h_tone);
 
-                            if let Some(ref upd) = rt.update_available {
-                                widgets::pill_badge(ui, &format!("Update {upd}"), BadgeTone::Gold);
+                            // Clickable Update Available badge (online check OR runtime log)
+                            let online_upd = self
+                                .details_cache
+                                .get(&mod_id)
+                                .and_then(|d| d.online_update.as_ref())
+                                .or(item.online_update.as_ref());
+                            let eff_src = self
+                                .details_cache
+                                .get(&mod_id)
+                                .and_then(|d| d.effective_update_source.as_ref())
+                                .unwrap_or(&item.effective_update_source);
+
+                            if let Some(ou) = online_upd {
+                                if ou.status == UpdateCheckStatus::UpdateAvailable {
+                                    let latest_v = ou.latest_version.as_deref().unwrap_or("new");
+                                    let inst_v = ver_opt
+                                        .or(ou.installed_version.as_deref())
+                                        .unwrap_or("?");
+                                    let lbl = format!(
+                                        "Update {} -> {}",
+                                        short_ver(inst_v),
+                                        short_ver(latest_v)
+                                    );
+                                    if let Some(ref url) = ou.release_url.as_ref().or(eff_src.web_url.as_ref()) {
+                                        let btn = ui
+                                            .add(
+                                                egui::Button::new(
+                                                    RichText::new(lbl)
+                                                        .font(theme::font_semibold(10.5))
+                                                        .color(theme::ACCENT_GOLD),
+                                                )
+                                                .fill(BadgeTone::Gold.fill())
+                                                .stroke(Stroke::new(1.0, BadgeTone::Gold.border()))
+                                                .corner_radius(CornerRadius::same(10)),
+                                            )
+                                            .on_hover_text(format!("Open release page: {url}"));
+                                        if btn.clicked() {
+                                            want_open_release_url = Some((*url).clone());
+                                        }
+                                    } else {
+                                        widgets::pill_badge(ui, &lbl, BadgeTone::Gold);
+                                    }
+                                } else if ou.status == UpdateCheckStatus::UpToDate {
+                                    widgets::pill_badge(ui, "Up to Date", BadgeTone::Mint);
+                                } else if ou.status == UpdateCheckStatus::Error {
+                                    widgets::pill_badge(ui, "Update Check Err", BadgeTone::Gold);
+                                }
+                            } else if let Some(ref upd) = rt.update_available {
+                                let lbl = format!("Update {upd}");
+                                if let Some(ref url) = eff_src.web_url {
+                                    let btn = ui
+                                        .add(
+                                            egui::Button::new(
+                                                RichText::new(lbl)
+                                                    .font(theme::font_semibold(10.5))
+                                                    .color(theme::ACCENT_GOLD),
+                                            )
+                                            .fill(BadgeTone::Gold.fill())
+                                            .stroke(Stroke::new(1.0, BadgeTone::Gold.border()))
+                                            .corner_radius(CornerRadius::same(10)),
+                                        )
+                                        .on_hover_text(format!("Open release page: {url}"));
+                                    if btn.clicked() {
+                                        want_open_release_url = Some(url.clone());
+                                    }
+                                } else {
+                                    widgets::pill_badge(ui, &lbl, BadgeTone::Gold);
+                                }
                             }
                             if let Some(hitch_us) = rt.perf_hitch_us {
                                 if hitch_us > 0 {
@@ -1140,6 +1533,17 @@ impl ModsView {
                         want_open_manifest = true;
                     }
 
+                    if widgets::ghost_button(ui, "How to Use")
+                        .on_hover_text(if item.has_curated_guide {
+                            "Open curated usage steps, in-game hotkeys & tips"
+                        } else {
+                            "Open usage instructions & auto-extracted README/header notes"
+                        })
+                        .clicked()
+                    {
+                        want_open_guide = true;
+                    }
+
                     if !item.record.config_files.is_empty()
                         && widgets::secondary_button(ui, "Configure").clicked()
                     {
@@ -1167,12 +1571,26 @@ impl ModsView {
                 }
             }
         }
+        if want_open_guide {
+            self.detail_tabs.insert(mod_id.clone(), DetailTab::HowToUse);
+            self.expanded_ids.insert(mod_id.clone());
+            if !self.details_cache.contains_key(&mod_id) {
+                self.request_details(&mod_id, state);
+            }
+        }
         if want_open_manifest {
             self.detail_tabs.insert(mod_id.clone(), DetailTab::Manifest);
             self.expanded_ids.insert(mod_id.clone());
             if !self.details_cache.contains_key(&mod_id) {
                 self.request_details(&mod_id, state);
             }
+        }
+        if let Some(url) = want_open_release_url {
+            state.rpc.call(
+                "mods:open_release_url",
+                "mods:open_release_url",
+                json!({ "url": url }),
+            );
         }
         if want_open_config {
             self.open_config_editor(
@@ -1208,6 +1626,7 @@ impl ModsView {
             tab,
             &[
                 (DetailTab::Overview, "Overview & Logs"),
+                (DetailTab::HowToUse, "How to Use"),
                 (DetailTab::Manifest, "File Manifest"),
             ],
             true,
@@ -1233,6 +1652,119 @@ impl ModsView {
                         &short_timestamp(&item.record.updated_at_utc),
                     );
                 });
+
+                // Per-Mod Update Source & Online Status Bar
+                ui.add_space(6.0);
+                let eff_src = cached
+                    .as_ref()
+                    .and_then(|c| c.effective_update_source.as_ref())
+                    .unwrap_or(&item.effective_update_source);
+                let online_upd = cached
+                    .as_ref()
+                    .and_then(|c| c.online_update.as_ref())
+                    .or(item.online_update.as_ref());
+
+                Frame::new()
+                    .fill(theme::BG_SURFACE_2)
+                    .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                    .corner_radius(CornerRadius::same(8))
+                    .inner_margin(Margin::symmetric(10, 7))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label(
+                                        RichText::new("Update Source:")
+                                            .font(theme::font_semibold(11.5))
+                                            .color(theme::TEXT_MUTED),
+                                    );
+                                    ui.label(
+                                        RichText::new(&eff_src.display_label)
+                                            .font(theme::font_mono(11.5))
+                                            .color(theme::TEXT_PRIMARY),
+                                    );
+                                    if eff_src.is_custom {
+                                        widgets::pill_badge(ui, "Custom", BadgeTone::Pink);
+                                    } else if eff_src.is_builtin {
+                                        widgets::pill_badge(ui, "Verified Built-In", BadgeTone::Teal);
+                                    } else {
+                                        widgets::pill_badge(ui, "Unconfigured", BadgeTone::Muted);
+                                    }
+                                });
+                                if let Some(ou) = online_upd {
+                                    if let Some(ref sum) = ou.summary {
+                                        let col = match ou.status {
+                                            UpdateCheckStatus::UpdateAvailable => theme::ACCENT_GOLD,
+                                            UpdateCheckStatus::UpToDate => theme::ACCENT_MINT,
+                                            UpdateCheckStatus::Error => theme::ACCENT_CRIMSON,
+                                            _ => theme::TEXT_SECONDARY,
+                                        };
+                                        ui.label(
+                                            RichText::new(format!(
+                                                "{sum}  (checked {})",
+                                                short_timestamp(&ou.checked_at_utc)
+                                            ))
+                                            .font(theme::font_body(11.0))
+                                            .color(col),
+                                        );
+                                    }
+                                } else if !self.online_updates_enabled {
+                                    ui.label(
+                                        RichText::new("Online update checks are currently OFF in the Mod Manager toolbar.")
+                                            .font(theme::font_body(11.0))
+                                            .color(theme::TEXT_MUTED),
+                                    );
+                                }
+                            });
+
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if widgets::secondary_button(ui, "Set Update Source").clicked() {
+                                    self.open_update_source_modal(item);
+                                }
+                                let can_single_check = self.online_updates_enabled
+                                    && !self.checking_updates
+                                    && eff_src.source.is_some()
+                                    && !matches!(eff_src.source, Some(ModUpdateSource::Disabled));
+                                if ui
+                                    .add_enabled(
+                                        can_single_check,
+                                        egui::Button::new(
+                                            RichText::new("Check Now")
+                                                .font(theme::font_semibold(11.5))
+                                                .color(if can_single_check {
+                                                    theme::ACCENT_TEAL
+                                                } else {
+                                                    theme::TEXT_MUTED
+                                                }),
+                                        )
+                                        .fill(theme::BG_SURFACE_1)
+                                        .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                                        .corner_radius(CornerRadius::same(7)),
+                                    )
+                                    .clicked()
+                                {
+                                    self.checking_updates = true;
+                                    state.rpc.call(
+                                        "mods:check_updates",
+                                        "mods:check_updates",
+                                        json!({ "mod_id": mod_id }),
+                                    );
+                                }
+                                if let Some(url) = online_upd
+                                    .and_then(|o| o.release_url.as_ref())
+                                    .or(eff_src.web_url.as_ref())
+                                {
+                                    if widgets::ghost_button(ui, "Open Releases").clicked() {
+                                        state.rpc.call(
+                                            "mods:open_release_url",
+                                            "mods:open_release_url",
+                                            json!({ "url": url }),
+                                        );
+                                    }
+                                }
+                            });
+                        });
+                    });
 
                 if item.record.has_external_game_files {
                     ui.add_space(6.0);
@@ -1345,6 +1877,213 @@ impl ModsView {
                                 }
                             });
                     });
+            }
+            DetailTab::HowToUse => {
+                if let Some(guide) = cached.as_ref().and_then(|c| c.usage_guide.as_ref()) {
+                    // Quick-Start Activation Banner
+                    widgets::callout_banner(
+                        ui,
+                        if guide.curated {
+                            BadgeTone::Teal
+                        } else {
+                            BadgeTone::Violet
+                        },
+                        if guide.curated {
+                            "How to Activate & Open In-Game (Curated Guide)"
+                        } else {
+                            "How to Activate & Open (Auto-Extracted Guide)"
+                        },
+                        &guide.how_to_open,
+                        None,
+                    );
+
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new(&guide.summary)
+                            .font(theme::font_body(12.5))
+                            .color(theme::TEXT_SECONDARY),
+                    );
+
+                    // In-Game Hotkeys with Crisp Keycaps
+                    if !guide.hotkeys.is_empty() {
+                        ui.add_space(8.0);
+                        ui.label(
+                            RichText::new("In-Game Hotkeys & Controls")
+                                .font(theme::font_semibold(12.5))
+                                .color(theme::TEXT_PRIMARY),
+                        );
+                        ui.add_space(4.0);
+                        Frame::new()
+                            .fill(theme::BG_SURFACE_2)
+                            .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                            .corner_radius(CornerRadius::same(8))
+                            .inner_margin(Margin::symmetric(10, 8))
+                            .show(ui, |ui| {
+                                ui.set_min_width(ui.available_width());
+                                for (i, hk) in guide.hotkeys.iter().enumerate() {
+                                    if i > 0 {
+                                        ui.add_space(4.0);
+                                    }
+                                    ui.horizontal_wrapped(|ui| {
+                                        paint_keycap_combo(ui, &hk.keys);
+                                        ui.add_space(6.0);
+                                        ui.label(
+                                            RichText::new(&hk.action)
+                                                .font(theme::font_body(12.0))
+                                                .color(theme::TEXT_PRIMARY),
+                                        );
+                                        if let Some(ref ctx_lbl) = hk.context {
+                                            widgets::pill_badge(ui, ctx_lbl, BadgeTone::Neutral);
+                                        }
+                                    });
+                                }
+                            });
+                    }
+
+                    // Step-by-Step Usage
+                    if !guide.steps.is_empty() {
+                        ui.add_space(8.0);
+                        ui.label(
+                            RichText::new("Step-by-Step Usage")
+                                .font(theme::font_semibold(12.5))
+                                .color(theme::TEXT_PRIMARY),
+                        );
+                        ui.add_space(4.0);
+                        Frame::new()
+                            .fill(theme::BG_INPUT)
+                            .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                            .corner_radius(CornerRadius::same(8))
+                            .inner_margin(Margin::symmetric(10, 8))
+                            .show(ui, |ui| {
+                                ui.set_min_width(ui.available_width());
+                                for (idx, step) in guide.steps.iter().enumerate() {
+                                    ui.horizontal_wrapped(|ui| {
+                                        widgets::pill_badge(
+                                            ui,
+                                            &format!("{}", idx + 1),
+                                            BadgeTone::Pink,
+                                        );
+                                        ui.label(
+                                            RichText::new(step)
+                                                .font(theme::font_body(12.0))
+                                                .color(theme::TEXT_PRIMARY),
+                                        );
+                                    });
+                                    if idx + 1 < guide.steps.len() {
+                                        ui.add_space(3.0);
+                                    }
+                                }
+                            });
+                    }
+
+                    // Prerequisites & Config Hint
+                    if !guide.prerequisites.is_empty() || guide.config_hint.is_some() {
+                        ui.add_space(8.0);
+                        ui.horizontal_wrapped(|ui| {
+                            if !guide.prerequisites.is_empty() {
+                                ui.label(
+                                    RichText::new("Prerequisites:")
+                                        .font(theme::font_semibold(11.5))
+                                        .color(theme::TEXT_MUTED),
+                                );
+                                for p in &guide.prerequisites {
+                                    widgets::pill_badge(ui, p, BadgeTone::Violet);
+                                }
+                            }
+                        });
+                        if let Some(ref ch) = guide.config_hint {
+                            ui.add_space(4.0);
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(
+                                    RichText::new("Config:")
+                                        .font(theme::font_semibold(11.5))
+                                        .color(theme::TEXT_MUTED),
+                                );
+                                ui.label(
+                                    RichText::new(ch)
+                                        .font(theme::font_mono(11.5))
+                                        .color(theme::ACCENT_TEAL),
+                                );
+                                if !item.record.config_files.is_empty()
+                                    && widgets::ghost_button(ui, "Open Config Editor").clicked()
+                                {
+                                    self.open_config_editor(
+                                        &item.record.id,
+                                        &item.record.display_name,
+                                        item.record.config_files.clone(),
+                                        state,
+                                    );
+                                }
+                            });
+                        }
+                    }
+
+                    // Pro Tips
+                    if !guide.tips.is_empty() {
+                        ui.add_space(8.0);
+                        ui.label(
+                            RichText::new("Tips & Notes")
+                                .font(theme::font_semibold(12.0))
+                                .color(theme::ACCENT_GOLD),
+                        );
+                        for tip in &guide.tips {
+                            ui.label(
+                                RichText::new(format!("- {tip}"))
+                                    .font(theme::font_body(11.5))
+                                    .color(theme::TEXT_SECONDARY),
+                            );
+                        }
+                    }
+
+                    // Discovered README / Docs & Extracted Header Comments
+                    if !guide.doc_files.is_empty() || !guide.extracted_notes.is_empty() {
+                        ui.add_space(8.0);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(
+                                RichText::new("Installed Docs & Auto-Extracted Notes")
+                                    .font(theme::font_semibold(12.0))
+                                    .color(theme::TEXT_PRIMARY),
+                            );
+                            for doc in &guide.doc_files {
+                                if widgets::secondary_button(
+                                    ui,
+                                    &format!("Open {} ({})", doc.label, format_bytes(doc.size_bytes)),
+                                )
+                                .clicked()
+                                {
+                                    state.rpc.call(
+                                        "mods:open_doc",
+                                        "app:open_path",
+                                        json!({ "path": doc.rel_path }),
+                                    );
+                                }
+                            }
+                        });
+                        if !guide.extracted_notes.is_empty() {
+                            ui.add_space(4.0);
+                            Frame::new()
+                                .fill(theme::BG_INPUT)
+                                .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                                .corner_radius(CornerRadius::same(7))
+                                .inner_margin(Margin::symmetric(9, 6))
+                                .show(ui, |ui| {
+                                    ui.set_min_width(ui.available_width());
+                                    for note in guide.extracted_notes.iter().take(6) {
+                                        ui.label(
+                                            RichText::new(format!("> {note}"))
+                                                .font(theme::font_mono(11.0))
+                                                .color(theme::TEXT_SECONDARY),
+                                        );
+                                    }
+                                });
+                        }
+                    }
+                } else {
+                    widgets::loading_spinner_row(
+                        ui,
+                        "Loading mod instructions, hotkeys & README excerpts...",
+                    );
+                }
             }
             DetailTab::Manifest => {
                 if let Some(ref det) = cached {
@@ -2553,6 +3292,435 @@ impl ModsView {
             self.rollback_modal_open = false;
         }
     }
+
+    fn show_general_guide_modal(&mut self, ctx: &egui::Context, state: &mut SharedAppState) {
+        if !self.general_guide_modal.open {
+            return;
+        }
+        paint_backdrop(ctx, "mods_general_guide_backdrop");
+        let screen = ctx.content_rect();
+        let w = (screen.width() - 80.0).clamp(640.0, 820.0);
+        let h = (screen.height() - 80.0).clamp(500.0, 660.0);
+
+        let mut close_modal = false;
+        let mut jump_to_mod: Option<String> = None;
+
+        Window::new("How to Use Mods — GTA6HUST Mod Manager Guide")
+            .id(Id::unique("mods_general_guide_win"))
+            .order(Order::Foreground)
+            .fade_in(false)
+            .frame(modal_window_frame(ctx))
+            .collapsible(false)
+            .resizable(false)
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .fixed_size(Vec2::new(w, h))
+            .show(ctx, |ui| {
+                widgets::segmented_control(
+                    ui,
+                    &mut self.general_guide_modal.tab,
+                    &[
+                        (GeneralGuideTab::Workflow, "Mod Manager Guide"),
+                        (GeneralGuideTab::Hotkeys, "All-Mods Hotkey Cheatsheet"),
+                    ],
+                    true,
+                );
+                ui.add_space(8.0);
+
+                let body_h = (h - 125.0).max(240.0);
+                if self.general_guide_modal.loading {
+                    widgets::loading_spinner_row(ui, "Building live guide & hotkey cheatsheet...");
+                } else if let Some(ref err) = self.general_guide_modal.error {
+                    widgets::callout_banner(ui, BadgeTone::Crimson, "Guide Load Error", err, None);
+                } else if let Some(ref guide) = self.general_guide_modal.guide {
+                    match self.general_guide_modal.tab {
+                        GeneralGuideTab::Workflow => {
+                            ScrollArea::vertical()
+                                .id_salt("mods_general_guide_scroll")
+                                .max_height(body_h)
+                                .show(ui, |ui| {
+                                    ui.set_min_width(ui.available_width());
+                                    ui.label(
+                                        RichText::new(&guide.subtitle)
+                                            .font(theme::font_body(12.5))
+                                            .color(theme::TEXT_SECONDARY),
+                                    );
+                                    ui.add_space(8.0);
+                                    for sec in &guide.sections {
+                                        widgets::surface_card(ui, |ui| {
+                                            ui.set_min_width(ui.available_width());
+                                            ui.horizontal(|ui| {
+                                                ui.label(
+                                                    RichText::new(&sec.title)
+                                                        .font(theme::font_semibold(13.5))
+                                                        .color(theme::TEXT_PRIMARY),
+                                                );
+                                                ui.with_layout(
+                                                    egui::Layout::right_to_left(egui::Align::Center),
+                                                    |ui| {
+                                                        widgets::pill_badge(
+                                                            ui,
+                                                            &sec.badge,
+                                                            BadgeTone::Teal,
+                                                        );
+                                                    },
+                                                );
+                                            });
+                                            ui.add_space(3.0);
+                                            ui.label(
+                                                RichText::new(&sec.summary)
+                                                    .font(theme::font_body(12.0))
+                                                    .color(theme::TEXT_SECONDARY),
+                                            );
+                                            ui.add_space(4.0);
+                                            for b in &sec.bullets {
+                                                ui.label(
+                                                    RichText::new(format!("- {b}"))
+                                                        .font(theme::font_body(11.5))
+                                                        .color(theme::TEXT_PRIMARY),
+                                                );
+                                            }
+                                        });
+                                        ui.add_space(6.0);
+                                    }
+                                });
+                        }
+                        GeneralGuideTab::Hotkeys => {
+                            ui.horizontal(|ui| {
+                                ui.add(
+                                    TextEdit::singleline(&mut self.general_guide_modal.search)
+                                        .hint_text("Filter hotkeys by mod name, key, or action...")
+                                        .desired_width(320.0),
+                                );
+                                if !self.general_guide_modal.search.is_empty()
+                                    && widgets::ghost_button(ui, "Clear").clicked()
+                                {
+                                    self.general_guide_modal.search.clear();
+                                }
+                            });
+                            ui.add_space(6.0);
+                            let q = self.general_guide_modal.search.trim().to_ascii_lowercase();
+                            ScrollArea::vertical()
+                                .id_salt("mods_hotkeys_cheatsheet_scroll")
+                                .max_height((body_h - 36.0).max(200.0))
+                                .show(ui, |ui| {
+                                    ui.set_min_width(ui.available_width());
+                                    let mut shown = 0usize;
+                                    for row in &guide.quick_hotkeys {
+                                        if !q.is_empty() {
+                                            let hit = row.mod_name.to_ascii_lowercase().contains(&q)
+                                                || row.action.to_ascii_lowercase().contains(&q)
+                                                || row
+                                                    .keys
+                                                    .iter()
+                                                    .any(|k| k.to_ascii_lowercase().contains(&q));
+                                            if !hit {
+                                                continue;
+                                            }
+                                        }
+                                        shown += 1;
+                                        Frame::new()
+                                            .fill(theme::BG_SURFACE_2)
+                                            .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                                            .corner_radius(CornerRadius::same(7))
+                                            .inner_margin(Margin::symmetric(10, 7))
+                                            .show(ui, |ui| {
+                                                ui.horizontal(|ui| {
+                                                    paint_keycap_combo(ui, &row.keys);
+                                                    ui.add_space(6.0);
+                                                    ui.vertical(|ui| {
+                                                        ui.horizontal_wrapped(|ui| {
+                                                            ui.label(
+                                                                RichText::new(&row.mod_name)
+                                                                    .font(theme::font_semibold(12.0))
+                                                                    .color(theme::TEXT_PRIMARY),
+                                                            );
+                                                            if !row.enabled {
+                                                                widgets::pill_badge(
+                                                                    ui,
+                                                                    "Disabled",
+                                                                    BadgeTone::Muted,
+                                                                );
+                                                            }
+                                                        });
+                                                        ui.label(
+                                                            RichText::new(&row.action)
+                                                                .font(theme::font_body(11.5))
+                                                                .color(theme::TEXT_SECONDARY),
+                                                        );
+                                                    });
+                                                    ui.with_layout(
+                                                        egui::Layout::right_to_left(
+                                                            egui::Align::Center,
+                                                        ),
+                                                        |ui| {
+                                                            if widgets::ghost_button(ui, "Inspect")
+                                                                .clicked()
+                                                            {
+                                                                jump_to_mod =
+                                                                    Some(row.mod_id.clone());
+                                                                close_modal = true;
+                                                            }
+                                                        },
+                                                    );
+                                                });
+                                            });
+                                        ui.add_space(4.0);
+                                    }
+                                    if shown == 0 {
+                                        widgets::empty_state(
+                                            ui,
+                                            "No Matching Mod Hotkeys",
+                                            "Try clearing your filter or expanding individual mod cards onto their How to Use tab.",
+                                            None,
+                                        );
+                                    }
+                                });
+                        }
+                    }
+                }
+
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("Tip: Click 'How to Use' on any mod card for full steps, hotkeys & installed README files.")
+                            .font(theme::font_body(11.0))
+                            .color(theme::TEXT_MUTED),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if widgets::accent_button(ui, "Close", BadgeTone::Pink).clicked() {
+                            close_modal = true;
+                        }
+                    });
+                });
+            });
+
+        if let Some(mid) = jump_to_mod {
+            self.filter = ModFilter::All;
+            self.search.clear();
+            self.expanded_ids.insert(mid.clone());
+            self.detail_tabs.insert(mid.clone(), DetailTab::HowToUse);
+            if !self.details_cache.contains_key(&mid) {
+                self.request_details(&mid, state);
+            }
+        }
+        if close_modal {
+            self.general_guide_modal.open = false;
+        }
+    }
+
+    fn show_update_source_modal(&mut self, ctx: &egui::Context, state: &mut SharedAppState) {
+        let Some(mut modal) = self.update_source_modal.take() else {
+            return;
+        };
+
+        paint_backdrop(ctx, "mods_update_source_backdrop");
+        let mut close_modal = false;
+        let mut submit_payload: Option<Value> = None;
+
+        Window::new(format!("Set Update Source — {}", modal.mod_name))
+            .id(Id::unique("mods_update_source_win"))
+            .order(Order::Foreground)
+            .fade_in(false)
+            .frame(modal_window_frame(ctx))
+            .collapsible(false)
+            .resizable(false)
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .fixed_size(Vec2::new(590.0, 355.0))
+            .show(ctx, |ui| {
+                ui.label(
+                    RichText::new("Choose where the Online Update Checker looks for new releases of this mod (strictly HTTPS, persisted in .launcher\\mods-registry.json).")
+                        .font(theme::font_body(12.0))
+                        .color(theme::TEXT_SECONDARY),
+                );
+                ui.add_space(8.0);
+
+                widgets::segmented_control(
+                    ui,
+                    &mut modal.mode,
+                    &[
+                        (UpdateSourceKindChoice::DefaultBuiltin, "Built-In"),
+                        (UpdateSourceKindChoice::Github, "GitHub"),
+                        (UpdateSourceKindChoice::Gitea, "Forgejo/Gitea"),
+                        (UpdateSourceKindChoice::JsonManifest, "JSON URL"),
+                        (UpdateSourceKindChoice::Disabled, "Disable"),
+                    ],
+                    !modal.saving,
+                );
+                ui.add_space(10.0);
+
+                match modal.mode {
+                    UpdateSourceKindChoice::DefaultBuiltin => {
+                        widgets::callout_banner(
+                            ui,
+                            if modal.has_builtin {
+                                BadgeTone::Teal
+                            } else {
+                                BadgeTone::Muted
+                            },
+                            "Use Built-In Default Source",
+                            &format!(
+                                "Clears any custom override for this mod. Built-in source: {}",
+                                modal.builtin_label
+                            ),
+                            None,
+                        );
+                    }
+                    UpdateSourceKindChoice::Github => {
+                        ui.label(
+                            RichText::new("GitHub Repository (`owner/repo` or full GitHub URL)")
+                                .font(theme::font_semibold(12.0))
+                                .color(theme::TEXT_PRIMARY),
+                        );
+                        ui.add_space(3.0);
+                        ui.add_enabled(
+                            !modal.saving,
+                            TextEdit::singleline(&mut modal.repo)
+                                .font(theme::font_mono(12.0))
+                                .hint_text("e.g. letilav0/VISE or 0xAuro/NativeQuit")
+                                .desired_width(f32::INFINITY),
+                        );
+                        ui.add_space(6.0);
+                        ui.add_enabled(
+                            !modal.saving,
+                            egui::Checkbox::new(
+                                &mut modal.include_prereleases,
+                                RichText::new("Include pre-releases (alpha / beta / rc tags)")
+                                    .font(theme::font_body(12.0))
+                                    .color(theme::TEXT_SECONDARY),
+                            ),
+                        );
+                    }
+                    UpdateSourceKindChoice::Gitea => {
+                        ui.label(
+                            RichText::new("Forgejo / Gitea Server Base (HTTPS)")
+                                .font(theme::font_semibold(12.0))
+                                .color(theme::TEXT_PRIMARY),
+                        );
+                        ui.add_enabled(
+                            !modal.saving,
+                            TextEdit::singleline(&mut modal.api_base)
+                                .font(theme::font_mono(12.0))
+                                .hint_text("https://git.gtahub.st")
+                                .desired_width(f32::INFINITY),
+                        );
+                        ui.add_space(6.0);
+                        ui.label(
+                            RichText::new("Repository (`owner/repo`)")
+                                .font(theme::font_semibold(12.0))
+                                .color(theme::TEXT_PRIMARY),
+                        );
+                        ui.add_enabled(
+                            !modal.saving,
+                            TextEdit::singleline(&mut modal.repo)
+                                .font(theme::font_mono(12.0))
+                                .hint_text("seven/homestead")
+                                .desired_width(f32::INFINITY),
+                        );
+                        ui.add_space(4.0);
+                        ui.add_enabled(
+                            !modal.saving,
+                            egui::Checkbox::new(
+                                &mut modal.include_prereleases,
+                                RichText::new("Include pre-releases")
+                                    .font(theme::font_body(12.0))
+                                    .color(theme::TEXT_SECONDARY),
+                            ),
+                        );
+                    }
+                    UpdateSourceKindChoice::JsonManifest => {
+                        ui.label(
+                            RichText::new("Custom HTTPS JSON Manifest URL")
+                                .font(theme::font_semibold(12.0))
+                                .color(theme::TEXT_PRIMARY),
+                        );
+                        ui.add_space(3.0);
+                        ui.add_enabled(
+                            !modal.saving,
+                            TextEdit::singleline(&mut modal.manifest_url)
+                                .font(theme::font_mono(12.0))
+                                .hint_text("https://example.com/mod/latest.json")
+                                .desired_width(f32::INFINITY),
+                        );
+                        ui.add_space(4.0);
+                        ui.label(
+                            RichText::new("Expected JSON keys: {\"version\": \"1.2.0\", \"url\": \"https://...\", \"notes\": \"...\"}")
+                                .font(theme::font_mono(10.5))
+                                .color(theme::TEXT_MUTED),
+                        );
+                    }
+                    UpdateSourceKindChoice::Disabled => {
+                        widgets::callout_banner(
+                            ui,
+                            BadgeTone::Gold,
+                            "Skip This Mod During Update Checks",
+                            "Online update checks will never query any endpoint for this mod even when Online Mod Updates is ON.",
+                            None,
+                        );
+                    }
+                }
+
+                if let Some(ref err) = modal.error {
+                    ui.add_space(8.0);
+                    widgets::callout_banner(ui, BadgeTone::Crimson, "Validation Error", err, None);
+                }
+
+                ui.add_space(14.0);
+                ui.separator();
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if widgets::ghost_button(ui, "Cancel").clicked() {
+                        close_modal = true;
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if widgets::gradient_cta_button(
+                            ui,
+                            if modal.saving { "Saving..." } else { "Save Source" },
+                            None,
+                            Vec2::new(130.0, 30.0),
+                            !modal.saving,
+                        )
+                        .clicked()
+                        {
+                            let src_val = match modal.mode {
+                                UpdateSourceKindChoice::DefaultBuiltin => Value::Null,
+                                UpdateSourceKindChoice::Github => json!({
+                                    "kind": "github_release",
+                                    "repo": modal.repo.trim(),
+                                    "include_prereleases": modal.include_prereleases,
+                                }),
+                                UpdateSourceKindChoice::Gitea => json!({
+                                    "kind": "gitea_release",
+                                    "api_base": modal.api_base.trim(),
+                                    "repo": modal.repo.trim(),
+                                    "include_prereleases": modal.include_prereleases,
+                                }),
+                                UpdateSourceKindChoice::JsonManifest => json!({
+                                    "kind": "json_manifest",
+                                    "url": modal.manifest_url.trim(),
+                                }),
+                                UpdateSourceKindChoice::Disabled => json!({ "kind": "disabled" }),
+                            };
+                            submit_payload = Some(json!({
+                                "mod_id": modal.mod_id,
+                                "source": src_val,
+                            }));
+                        }
+                    });
+                });
+            });
+
+        if let Some(payload) = submit_payload {
+            modal.saving = true;
+            modal.error = None;
+            state
+                .rpc
+                .call("mods:set_update_source", "mods:set_update_source", payload);
+        }
+
+        if !close_modal {
+            self.update_source_modal = Some(modal);
+        }
+    }
 }
 
 impl LauncherView for ModsView {
@@ -2739,6 +3907,152 @@ impl LauncherView for ModsView {
                 }
                 true
             }
+            "mods:open_doc" => {
+                if let Err(e) = &msg.result {
+                    state.push_toast(BadgeTone::Crimson, "Open Document Error", e.message.clone());
+                }
+                true
+            }
+            "mods:open_release_url" => {
+                if let Err(e) = &msg.result {
+                    state.push_toast(BadgeTone::Crimson, "Open URL Error", e.message.clone());
+                }
+                true
+            }
+            "mods:set_online_updates_enabled" => {
+                self.toggling_online_updates = false;
+                match &msg.result {
+                    Ok(val) => {
+                        let en = val.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true);
+                        self.online_updates_enabled = en;
+                        state.push_toast(
+                            if en { BadgeTone::Mint } else { BadgeTone::Gold },
+                            if en {
+                                "Online Mod Updates ON"
+                            } else {
+                                "Online Mod Updates OFF"
+                            },
+                            if en {
+                                "Enabled HTTPS release checking for configured mods."
+                            } else {
+                                "Mod Manager is now 100% offline — zero outbound update requests."
+                            },
+                        );
+                        self.details_cache.clear();
+                        self.request_list(false, state);
+                    }
+                    Err(e) => {
+                        state.push_toast(
+                            BadgeTone::Crimson,
+                            "Update Setting Failed",
+                            e.message.clone(),
+                        );
+                    }
+                }
+                true
+            }
+            "mods:check_updates" => {
+                self.checking_updates = false;
+                match &msg.result {
+                    Ok(val) => {
+                        if val.get("skipped").and_then(|v| v.as_bool()) == Some(true) {
+                            let reason = val
+                                .get("reason")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("Online update checks are turned OFF.");
+                            state.push_toast(BadgeTone::Gold, "Update Check Skipped", reason);
+                        } else {
+                            let checked = val
+                                .get("checked_count")
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(0);
+                            let found = val
+                                .get("updates_found")
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(0);
+                            let errs = val
+                                .get("errors_count")
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(0);
+                            let tone = if found > 0 {
+                                BadgeTone::Gold
+                            } else if errs > 0 {
+                                BadgeTone::Coral
+                            } else {
+                                BadgeTone::Mint
+                            };
+                            state.push_toast(
+                                tone,
+                                "Mod Update Check Complete",
+                                format!(
+                                    "Checked {checked} source(s): {found} update(s) available, {errs} error(s)."
+                                ),
+                            );
+                            self.details_cache.clear();
+                            self.request_list(false, state);
+                        }
+                    }
+                    Err(e) => {
+                        state.push_toast(
+                            BadgeTone::Crimson,
+                            "Update Check Failed",
+                            e.message.clone(),
+                        );
+                    }
+                }
+                true
+            }
+            "mods:set_update_source" => {
+                match &msg.result {
+                    Ok(val) => {
+                        let mid = val
+                            .get("mod_id")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("mod")
+                            .to_string();
+                        self.update_source_modal = None;
+                        self.details_cache.remove(&mid);
+                        state.push_toast(
+                            BadgeTone::Mint,
+                            "Update Source Saved",
+                            format!("Saved update feed preference for {mid}."),
+                        );
+                        self.request_list(false, state);
+                    }
+                    Err(e) => {
+                        if let Some(ref mut m) = self.update_source_modal {
+                            m.saving = false;
+                            m.error = Some(e.message.clone());
+                        } else {
+                            state.push_toast(
+                                BadgeTone::Crimson,
+                                "Update Source Failed",
+                                e.message.clone(),
+                            );
+                        }
+                    }
+                }
+                true
+            }
+            "mods:get_usage_guide:general" => {
+                self.general_guide_modal.loading = false;
+                match &msg.result {
+                    Ok(val) => match serde_json::from_value::<ModManagerUsageGuide>(val.clone()) {
+                        Ok(g) => {
+                            self.general_guide_modal.guide = Some(g);
+                            self.general_guide_modal.error = None;
+                        }
+                        Err(e) => {
+                            self.general_guide_modal.error =
+                                Some(format!("Failed to decode usage guide: {e}"));
+                        }
+                    },
+                    Err(e) => {
+                        self.general_guide_modal.error = Some(e.message.clone());
+                    }
+                }
+                true
+            }
             tag if tag.starts_with("mods:details:") => {
                 let mod_id = tag.trim_start_matches("mods:details:").to_string();
                 if let Ok(val) = &msg.result {
@@ -2810,14 +4124,34 @@ impl LauncherView for ModsView {
                                 .collect()
                         })
                         .unwrap_or_default();
+                    let usage_guide: Option<ModUsageGuide> = val
+                        .get("usage_guide")
+                        .and_then(|v| serde_json::from_value(v.clone()).ok());
+                    let effective_update_source: Option<EffectiveUpdateSource> = val
+                        .get("effective_update_source")
+                        .and_then(|v| serde_json::from_value(v.clone()).ok());
+                    let online_update: Option<ModUpdateCheckEntry> = val
+                        .get("online_update")
+                        .filter(|v| !v.is_null())
+                        .and_then(|v| serde_json::from_value(v.clone()).ok());
                     self.details_cache.insert(
-                        mod_id,
+                        mod_id.clone(),
                         ModDetailsCacheEntry {
                             files,
                             enabled_dependents: deps,
                             runtime_health: rt,
+                            usage_guide,
+                            effective_update_source,
+                            online_update,
                         },
                     );
+                    if self.screenshot_guide_mod_id.as_deref() == Some(mod_id.as_str()) {
+                        self.screenshot_guide_mod_id = None;
+                        state.view_ready_for_screenshot = true;
+                    }
+                } else if self.screenshot_guide_mod_id.as_deref() == Some(mod_id.as_str()) {
+                    self.screenshot_guide_mod_id = None;
+                    state.view_ready_for_screenshot = true;
                 }
                 true
             }
@@ -3071,7 +4405,11 @@ impl LauncherView for ModsView {
 
         // 5-Tile Telemetry Summary Strip
         self.render_telemetry_strip(ui);
-        ui.add_space(10.0);
+        ui.add_space(8.0);
+
+        // Online Mod Updates (Toggleable ON/OFF) & General How-to-Use Strip
+        self.render_updates_and_guide_bar(ui, state);
+        ui.add_space(8.0);
 
         // Drag-and-Drop Bar
         self.render_dropzone_bar(ui, state);
@@ -3130,6 +4468,8 @@ impl LauncherView for ModsView {
         self.show_config_editor_modal(&ctx, state);
         self.show_vise_integrity_modal(&ctx, state);
         self.show_rollback_modal(&ctx, state);
+        self.show_general_guide_modal(&ctx, state);
+        self.show_update_source_modal(&ctx, state);
     }
 }
 
@@ -3244,15 +4584,22 @@ fn matches_filter(m: &ModItemView, flt: ModFilter) -> bool {
                 m.runtime_health.status,
                 RuntimeStatusKind::Warning | RuntimeStatusKind::Failed
             ) || m.runtime_health.update_available.is_some()
+                || m.online_update
+                    .as_ref()
+                    .is_some_and(|u| u.status == UpdateCheckStatus::UpdateAvailable)
         }
     }
 }
 
 fn health_sort_rank(m: &ModItemView) -> u8 {
+    let has_online_upd = m
+        .online_update
+        .as_ref()
+        .is_some_and(|u| u.status == UpdateCheckStatus::UpdateAvailable);
     match m.runtime_health.status {
         RuntimeStatusKind::Failed => 0,
         RuntimeStatusKind::Warning => 1,
-        _ if m.runtime_health.update_available.is_some() => 2,
+        _ if m.runtime_health.update_available.is_some() || has_online_upd => 2,
         _ if m.record.loader_kind == LoaderKind::MultiLayerBundle => 3,
         _ if m.record.enabled => 4,
         _ => 5,
@@ -3295,6 +4642,43 @@ fn loader_tone(kind: LoaderKind) -> BadgeTone {
         LoaderKind::ViseVfs | LoaderKind::ViseTexture => BadgeTone::Coral,
         _ => BadgeTone::Neutral,
     }
+}
+
+fn short_ver(raw: &str) -> String {
+    let t = raw.trim();
+    if t.starts_with(['v', 'V']) || !t.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+        t.to_string()
+    } else {
+        format!("v{t}")
+    }
+}
+
+/// Renders a crisp Vice-Noir keycap sequence like `[Ctrl] + [Shift] + [I]`.
+fn paint_keycap_combo(ui: &mut Ui, keys: &[String]) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 3.0;
+        for (i, key) in keys.iter().enumerate() {
+            if i > 0 {
+                ui.label(
+                    RichText::new("+")
+                        .font(theme::font_semibold(10.5))
+                        .color(theme::TEXT_MUTED),
+                );
+            }
+            Frame::new()
+                .fill(theme::BG_SURFACE_3)
+                .stroke(Stroke::new(1.0, theme::with_alpha(theme::ACCENT_TEAL, 140)))
+                .corner_radius(CornerRadius::same(5))
+                .inner_margin(Margin::symmetric(6, 2))
+                .show(ui, |ui| {
+                    ui.label(
+                        RichText::new(key)
+                            .font(theme::font_mono(11.0))
+                            .color(theme::TEXT_PRIMARY),
+                    );
+                });
+        }
+    });
 }
 
 fn short_timestamp(ts: &str) -> String {
