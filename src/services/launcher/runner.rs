@@ -230,6 +230,8 @@ pub fn prepare_safe_bindings_ini(ctx: &AppContext) -> ApiResult<PathBuf> {
 /// First-run atomic save bootstrap (`PLAY.cmd:147-155`):
 /// If `mine_title/saves` has 0 files and `theirs_title/saves` has >= 1 file, copy into
 /// `mine_title/saves.new` and atomically rename to `saves`.
+/// Safely resolves top-level NTFS directory junctions so custom active save folders are
+/// preserved intact and never rejected or overwritten.
 pub fn copy_saves_if_needed(
     paths: &LauncherPaths,
     mine_title: &Path,
@@ -237,17 +239,45 @@ pub fn copy_saves_if_needed(
 ) -> ApiResult<bool> {
     let mine_saves = mine_title.join("saves");
     let theirs_saves = theirs_title.join("saves");
-    paths.assert_writable_launcher_target(&mine_saves)?;
+    paths.assert_writable_launcher_target(mine_title)?;
 
-    if has_any_file(&mine_saves) || !has_any_file(&theirs_saves) {
+    let mine_is_junction = crate::services::saves::junction::is_directory_junction(&mine_saves);
+    let mine_effective = crate::services::saves::junction::resolve_effective_dir(&mine_saves);
+    let theirs_effective = crate::services::saves::junction::resolve_effective_dir(&theirs_saves);
+
+    paths.assert_not_inside_game_dir(&mine_effective)?;
+    if !mine_is_junction {
+        paths.assert_writable_launcher_target(&mine_saves)?;
+    }
+
+    if has_any_file(&mine_effective) || !has_any_file(&theirs_effective) {
         return Ok(false);
+    }
+
+    if mine_is_junction {
+        // Custom active saves folder is linked via NTFS junction: copy into the resolved
+        // target directory without deleting or replacing the junction reparse point.
+        if !mine_effective.is_dir() {
+            return Ok(false);
+        }
+        let staging = mine_effective.join(".__bootstrap_new");
+        if staging.exists() {
+            let _ = std::fs::remove_dir_all(&staging);
+        }
+        copy_dir_recursive(&theirs_effective, &staging)?;
+        for item in std::fs::read_dir(&staging)? {
+            let item = item?;
+            std::fs::rename(item.path(), mine_effective.join(item.file_name()))?;
+        }
+        let _ = std::fs::remove_dir_all(&staging);
+        return Ok(true);
     }
 
     let staging = mine_title.join("saves.new");
     if staging.exists() {
         std::fs::remove_dir_all(&staging)?;
     }
-    copy_dir_recursive(&theirs_saves, &staging)?;
+    copy_dir_recursive(&theirs_effective, &staging)?;
     if mine_saves.exists() {
         std::fs::remove_dir_all(&mine_saves)?;
     }
@@ -749,10 +779,12 @@ fn is_bindings_enabled(paths: &LauncherPaths) -> bool {
 }
 
 fn has_any_file(dir: &Path) -> bool {
-    if !dir.is_dir() {
+    let resolved = crate::services::saves::junction::resolve_effective_dir(dir);
+    if !resolved.is_dir() {
         return false;
     }
-    WalkDir::new(dir)
+    WalkDir::new(&resolved)
+        .follow_links(false)
         .into_iter()
         .flatten()
         .any(|e| e.file_type().is_file())

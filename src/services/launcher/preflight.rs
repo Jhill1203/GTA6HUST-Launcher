@@ -80,15 +80,26 @@ pub fn get_preflight(ctx: &AppContext) -> ApiResult<Value> {
     let pipelines_cache_bytes = dir_size_bytes(&paths.cache_dir().join("pipelines"));
     let dstorage_cache_bytes = dir_size_bytes(&paths.cache_dir().join("dstorage"));
 
+    let x_saves_default = paths.saves_dir(ConsoleTier::SeriesX);
+    let x_saves_eff = crate::services::saves::junction::resolve_effective_dir(&x_saves_default);
+    let x_saves_custom = crate::services::saves::junction::is_directory_junction(&x_saves_default);
+    let s_saves_default = paths.saves_dir(ConsoleTier::SeriesS);
+    let s_saves_eff = crate::services::saves::junction::resolve_effective_dir(&s_saves_default);
+    let s_saves_custom = crate::services::saves::junction::is_directory_junction(&s_saves_default);
+
     let series_x_saves = json!({
-        "count": count_files_recursive(&paths.saves_dir(ConsoleTier::SeriesX)),
+        "count": count_files_recursive(&x_saves_default),
         "has_settings": paths.settings_ini(ConsoleTier::SeriesX).is_file(),
-        "path": paths.title_dir(ConsoleTier::SeriesX).display().to_string(),
+        "path": if x_saves_custom { x_saves_eff.display().to_string() } else { paths.title_dir(ConsoleTier::SeriesX).display().to_string() },
+        "effective_saves_path": x_saves_eff.display().to_string(),
+        "custom": x_saves_custom,
     });
     let series_s_saves = json!({
-        "count": count_files_recursive(&paths.saves_dir(ConsoleTier::SeriesS)),
+        "count": count_files_recursive(&s_saves_default),
         "has_settings": paths.settings_ini(ConsoleTier::SeriesS).is_file(),
-        "path": paths.title_dir(ConsoleTier::SeriesS).display().to_string(),
+        "path": if s_saves_custom { s_saves_eff.display().to_string() } else { paths.title_dir(ConsoleTier::SeriesS).display().to_string() },
+        "effective_saves_path": s_saves_eff.display().to_string(),
+        "custom": s_saves_custom,
     });
 
     let active_mods = count_active_mods_shallow(paths);
@@ -491,10 +502,12 @@ fn count_active_mods_shallow(paths: &LauncherPaths) -> Value {
 }
 
 fn count_files_recursive(dir: &Path) -> usize {
-    if !dir.is_dir() {
+    let resolved = crate::services::saves::junction::resolve_effective_dir(dir);
+    if !resolved.is_dir() {
         return 0;
     }
-    WalkDir::new(dir)
+    WalkDir::new(&resolved)
+        .follow_links(false)
         .into_iter()
         .flatten()
         .filter(|e| e.file_type().is_file())

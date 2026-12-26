@@ -120,6 +120,15 @@ pub struct LauncherPrefs {
     /// `None` = automatic system-aware sizing from logical CPUs and available RAM.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub download_threads_override: Option<u32>,
+    /// Custom folder where launcher save `.zip` backups are stored (`None` => `.launcher/save-backups`).
+    #[serde(default)]
+    pub save_backup_dir: Option<String>,
+    /// Custom active saves folder for Series X (linked via NTFS junction from `data\7952987A\saves`).
+    #[serde(default)]
+    pub custom_saves_dir_x: Option<String>,
+    /// Custom active saves folder for Series S (linked via NTFS junction from `data-series-s\7952987A\saves`).
+    #[serde(default)]
+    pub custom_saves_dir_s: Option<String>,
     /// UI preferences (last view, console drawer height, expert mode toggle, etc.).
     #[serde(default = "default_ui_prefs")]
     pub ui: Value,
@@ -144,6 +153,9 @@ impl Default for LauncherPrefs {
             target_game_monitor: None,
             mod_online_update_checks: true,
             download_threads_override: None,
+            save_backup_dir: None,
+            custom_saves_dir_x: None,
+            custom_saves_dir_s: None,
             ui: default_ui_prefs(),
         }
     }

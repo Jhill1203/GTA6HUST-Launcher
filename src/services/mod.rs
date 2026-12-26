@@ -5,4 +5,5 @@ pub mod logs;
 pub mod mods;
 pub mod monitors;
 pub mod runners;
+pub mod saves;
 pub mod shaders;

@@ -292,6 +292,9 @@ impl LauncherPaths {
     pub fn backups_dir(&self) -> PathBuf {
         self.launcher_data_dir().join("backups")
     }
+    pub fn default_save_backups_dir(&self) -> PathBuf {
+        self.launcher_data_dir().join("save-backups")
+    }
     pub fn snapshots_dir(&self) -> PathBuf {
         self.launcher_data_dir().join("snapshots")
     }
