@@ -10,6 +10,7 @@ pub mod widgets;
 use crate::core::locks::GameStateSnapshot;
 use crate::core::paths::ConsoleTier;
 use crate::core::prefs::LauncherPrefs;
+use crate::host::gamepad_nav::{GamepadNavAction, GamepadNavigator};
 use crate::host::key_capture::HwndKeyCapture;
 use crate::host::window::{self, CoverArtLoaded};
 use crate::ipc::dispatch::AppContext;
@@ -28,8 +29,10 @@ use crate::native_ui::views::mods::ModsView;
 use crate::native_ui::views::portwatch::PortWatchView;
 use crate::native_ui::views::runners::RunnersView;
 use crate::native_ui::views::saves::SavesView;
+use crate::native_ui::views::settings::SettingsView;
 use crate::native_ui::widgets::BadgeTone;
 use crate::services::runners::ResolvedRunnerSpec;
+use crate::services::settings::discord_rpc::DiscordPresenceUpdate;
 use crossbeam_channel::Receiver;
 use egui::{
     Align2, Area, CentralPanel, Color32, CornerRadius, Frame, Id, Margin, Order, Panel, Pos2, Rect,
@@ -58,9 +61,10 @@ pub struct LauncherApp {
     // Native HWND integration (applied lazily on first frame when HWND is available)
     hwnd_initialized: bool,
     key_capture: Option<HwndKeyCapture>,
+    gamepad_nav: GamepadNavigator,
     force_closing: bool,
 
-    // All native views
+    // All 9 native views
     home_view: HomeView,
     runners_view: RunnersView,
     graphics_view: GraphicsView,
@@ -69,6 +73,7 @@ pub struct LauncherApp {
     saves_view: SavesView,
     portwatch_view: PortWatchView,
     diagnostics_view: DiagnosticsView,
+    settings_view: SettingsView,
 
     // Automated Screenshot QA state machine
     screenshot_job: Option<ScreenshotJob>,
@@ -87,7 +92,9 @@ impl LauncherApp {
         screenshot_job: Option<ScreenshotJob>,
     ) -> Self {
         window::register_windows_fonts(&cc.egui_ctx);
-        theme::apply_vice_noir_theme(&cc.egui_ctx);
+        let initial_prefs = crate::core::prefs::load_prefs(&app_ctx.paths);
+        let _ = theme::activate_theme_by_id(&app_ctx.paths, &initial_prefs.active_theme);
+        theme::apply_active_theme(&cc.egui_ctx);
 
         app_ctx.emitter.attach_egui_ctx(cc.egui_ctx.clone());
         rpc.attach_egui_ctx(cc.egui_ctx.clone());
@@ -115,12 +122,31 @@ impl LauncherApp {
         );
         state.refresh_global_state();
 
+        // Startup hooks (STRICTLY skipped in automated screenshot mode; zero network when auto-update OFF)
+        if !screenshot_mode {
+            if state.prefs.discord_rpc_enabled {
+                let _ = state.app_ctx.discord_rpc.configure(
+                    true,
+                    &state.prefs.discord_client_id,
+                    &state.app_ctx.emitter,
+                );
+            }
+            if state.prefs.auto_update_enabled {
+                state.rpc.call(
+                    "global:startup_update_check",
+                    "settings:check_launcher_update",
+                    json!({ "manual": false }),
+                );
+            }
+        }
+
         let mut app = Self {
             state,
             host_rx,
             cover_rx,
             hwnd_initialized: false,
             key_capture: None,
+            gamepad_nav: GamepadNavigator::default(),
             force_closing: false,
             home_view: HomeView::default(),
             runners_view: RunnersView::default(),
@@ -130,6 +156,7 @@ impl LauncherApp {
             saves_view: SavesView::default(),
             portwatch_view: PortWatchView::default(),
             diagnostics_view: DiagnosticsView::default(),
+            settings_view: SettingsView::default(),
             screenshot_job,
             screenshot_started_at: Instant::now(),
             screenshot_frames: 0,
@@ -137,6 +164,7 @@ impl LauncherApp {
             screenshot_requested: false,
         };
 
+        app.sync_discord_presence();
         app.trigger_view_enter(initial_route);
         app
     }
@@ -164,6 +192,146 @@ impl LauncherApp {
             Route::Saves => self.saves_view.on_enter(&mut self.state),
             Route::PortWatch => self.portwatch_view.on_enter(&mut self.state),
             Route::Diagnostics => self.diagnostics_view.on_enter(&mut self.state),
+            Route::Settings => self.settings_view.on_enter(&mut self.state),
+        }
+    }
+
+    fn trigger_view_leave(&mut self, route: Route) {
+        match route {
+            Route::Home => self.home_view.on_leave(&mut self.state),
+            Route::Runners => self.runners_view.on_leave(&mut self.state),
+            Route::Graphics => self.graphics_view.on_leave(&mut self.state),
+            Route::Controls => self.controls_view.on_leave(&mut self.state),
+            Route::Mods => self.mods_view.on_leave(&mut self.state),
+            Route::Diagnostics => self.diagnostics_view.on_leave(&mut self.state),
+            Route::Settings => self.settings_view.on_leave(&mut self.state),
+        }
+    }
+
+    fn sync_discord_presence(&self) {
+        if !self.state.prefs.discord_rpc_enabled {
+            return;
+        }
+        self.state
+            .app_ctx
+            .discord_rpc
+            .update_presence(DiscordPresenceUpdate {
+                game_running: self.state.is_game_running(),
+                console_label: self.state.console_tier.display_name().to_string(),
+                runner_name: self.state.active_runner_name().to_string(),
+                active_view_label: self.state.active_route.label().to_string(),
+            });
+    }
+
+    fn apply_live_theme_to_host(&self, ctx: &egui::Context) {
+        theme::apply_active_theme(ctx);
+        let hwnd = self.state.app_ctx.hwnd_raw.load(Ordering::Relaxed);
+        window::apply_theme_titlebar_hwnd(
+            hwnd,
+            theme::titlebar_bg(),
+            theme::titlebar_text(),
+            theme::is_dark_mode(),
+        );
+    }
+
+    fn process_gamepad_navigation(&mut self, ctx: &egui::Context) {
+        let hwnd = self.state.app_ctx.hwnd_raw.load(Ordering::Relaxed);
+        let paused = self.state.key_capture_active
+            || self.state.is_game_running()
+            || self.state.screenshot_mode;
+        let actions = self.gamepad_nav.poll_frame(
+            ctx,
+            hwnd,
+            self.state.prefs.controller_nav_enabled,
+            paused,
+        );
+        self.state.gamepad_connected_slot = self.gamepad_nav.connected_slot();
+
+        for act in actions {
+            match act {
+                GamepadNavAction::PrevRoute => {
+                    let routes = Route::ALL;
+                    if let Some(idx) = routes.iter().position(|&r| r == self.state.active_route) {
+                        let prev = if idx == 0 { routes.len() - 1 } else { idx - 1 };
+                        self.state.navigate(routes[prev]);
+                    }
+                }
+                GamepadNavAction::NextRoute => {
+                    let routes = Route::ALL;
+                    if let Some(idx) = routes.iter().position(|&r| r == self.state.active_route) {
+                        let next = (idx + 1) % routes.len();
+                        self.state.navigate(routes[next]);
+                    }
+                }
+                GamepadNavAction::MoveFocus(dir) => {
+                    ctx.memory_mut(|m| m.move_focus(dir));
+                    if ctx.memory(|m| m.focused()).is_none() {
+                        let dy = match dir {
+                            egui::FocusDirection::Up => 80.0,
+                            egui::FocusDirection::Down => -80.0,
+                            _ => 0.0,
+                        };
+                        if dy != 0.0 {
+                            ctx.input_mut(|i| {
+                                i.events.push(egui::Event::MouseWheel {
+                                    unit: egui::MouseWheelUnit::Point,
+                                    delta: Vec2::new(0.0, dy),
+                                    phase: egui::TouchPhase::Move,
+                                    source: egui::MouseWheelSource::Unknown,
+                                    modifiers: egui::Modifiers::NONE,
+                                });
+                            });
+                        }
+                    }
+                }
+                GamepadNavAction::ScrollY(dy) => {
+                    ctx.input_mut(|i| {
+                        i.events.push(egui::Event::MouseWheel {
+                            unit: egui::MouseWheelUnit::Point,
+                            delta: Vec2::new(0.0, dy),
+                            phase: egui::TouchPhase::Move,
+                            source: egui::MouseWheelSource::Unknown,
+                            modifiers: egui::Modifiers::NONE,
+                        });
+                    });
+                }
+                GamepadNavAction::Activate => {
+                    ctx.input_mut(|i| {
+                        i.events.push(egui::Event::Key {
+                            key: egui::Key::Enter,
+                            physical_key: Some(egui::Key::Enter),
+                            pressed: true,
+                            repeat: false,
+                            modifiers: egui::Modifiers::NONE,
+                        });
+                    });
+                }
+                GamepadNavAction::Back => {
+                    if self.state.diff_confirm.is_some() {
+                        self.state.diff_confirm = None;
+                    } else if self.state.safe_launch_modal.open {
+                        self.state.safe_launch_modal.open = false;
+                    } else if self.state.setup_wizard.open && !self.state.setup_wizard.running {
+                        self.state.setup_wizard.open = false;
+                    } else if self.state.shader_rebuild.open && !self.state.shader_rebuild.running {
+                        self.state.shader_rebuild.open = false;
+                    } else if self.settings_view.close_active_modal() {
+                        // closed scan permission dialog
+                    } else if self.state.active_route != Route::Home {
+                        self.state.navigate(Route::Home);
+                    }
+                }
+                GamepadNavAction::QuickLaunch => {
+                    let any_modal = self.state.diff_confirm.is_some()
+                        || self.state.safe_launch_modal.open
+                        || self.state.setup_wizard.open
+                        || self.state.shader_rebuild.open
+                        || self.settings_view.scan_permission_modal_open;
+                    if !any_modal && !self.state.is_game_running() {
+                        self.state.request_launch(LaunchMode::Normal);
+                    }
+                }
+            }
         }
     }
 
@@ -188,12 +356,14 @@ impl LauncherApp {
         while let Ok(ev) = self.host_rx.try_recv() {
             match ev {
                 HostEvent::SetCapture { active, mode } => {
+                    self.state.key_capture_active = active;
                     if let Some(ref cap) = self.key_capture {
                         cap.set_active(active, mode);
                     }
                 }
                 HostEvent::ForceClose => {
                     self.force_closing = true;
+                    self.state.app_ctx.discord_rpc.stop();
                     self.state.app_ctx.locks.stop();
                     self.state.app_ctx.portwatch_scheduler.stop_and_join();
                     ctx.send_viewport_cmd(ViewportCommand::Close);
@@ -202,6 +372,9 @@ impl LauncherApp {
                     self.state.view_ready_for_screenshot = true;
                 }
                 HostEvent::UiEvent { event, payload } => {
+                    if event == "theme_changed" {
+                        self.apply_live_theme_to_host(ctx);
+                    }
                     self.handle_push_event(&event, &payload);
                 }
             }
@@ -218,6 +391,7 @@ impl LauncherApp {
                         self.state.launch_in_flight = false;
                         self.state.refresh_global_state();
                     }
+                    self.sync_discord_presence();
                 }
             }
             "log_chunk" => {
@@ -359,6 +533,9 @@ impl LauncherApp {
                     .portwatch_scheduler
                     .notify_schedule_changed();
             }
+            "discord_rpc_status" => {
+                self.state.discord_status = Some(payload.clone());
+            }
             _ => {}
         }
 
@@ -373,6 +550,7 @@ impl LauncherApp {
         self.portwatch_view.on_event(event, payload, &mut self.state);
         self.diagnostics_view
             .on_event(event, payload, &mut self.state);
+        self.settings_view.on_event(event, payload, &mut self.state);
     }
 
     fn drain_rpc_responses(&mut self) {
@@ -797,6 +975,27 @@ impl LauncherApp {
                         );
                     }
                 },
+                "global:startup_update_check" => {
+                    if let Ok(ref val) = msg.result {
+                        let available = val
+                            .get("update_available")
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(false);
+                        if available {
+                            let tag = val
+                                .get("latest_tag")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("New")
+                                .to_string();
+                            self.state.launcher_update_tag = Some(tag.clone());
+                            self.state.push_toast(
+                                BadgeTone::Mint,
+                                "Launcher Update Available",
+                                format!("Release {tag} is available — open Settings -> Updates & Sync."),
+                            );
+                        }
+                    }
+                }
                 _ => {}
             }
 
@@ -843,12 +1042,17 @@ impl LauncherApp {
             dispatch_view(Route::Diagnostics, &mut |st| {
                 let _ = diagnostics_view.on_rpc_response(&msg, st);
             });
+            let settings_view = &mut self.settings_view;
+            dispatch_view(Route::Settings, &mut |st| {
+                let _ = settings_view.on_rpc_response(&msg, st);
+            });
         }
     }
 
     fn process_pending_actions(&mut self, ctx: &egui::Context) {
         if let Some(next_route) = self.state.pending_route.take() {
             let prev_route = self.state.active_route;
+            self.trigger_view_leave(prev_route);
             self.state.active_route = next_route;
             if prev_route != next_route {
                 match prev_route {
@@ -867,6 +1071,7 @@ impl LauncherApp {
                 }
             }
             self.trigger_view_enter(next_route);
+            self.sync_discord_presence();
         }
 
         if self.state.pending_discard_all {
@@ -1183,6 +1388,9 @@ impl LauncherApp {
                                     self.state.nav_badges.graphics_modified.to_string(),
                                     theme::accent_teal(),
                                 ))
+                            }
+                            Route::Settings if self.state.launcher_update_tag.is_some() => {
+                                Some(("UPD".to_string(), theme::accent_mint()))
                             }
                             _ => None,
                         }
@@ -1678,6 +1886,7 @@ impl eframe::App for LauncherApp {
         self.drain_cover_art(&ctx);
         self.drain_host_events(&ctx);
         self.drain_rpc_responses();
+        self.process_gamepad_navigation(&ctx);
         self.process_pending_actions(&ctx);
 
         // Dirty-close guard (cancels native Win32 close if drafts are unsaved)
@@ -1717,8 +1926,31 @@ impl eframe::App for LauncherApp {
                     Route::Saves => self.saves_view.ui(ui, &mut self.state),
                     Route::PortWatch => self.portwatch_view.ui(ui, &mut self.state),
                     Route::Diagnostics => self.diagnostics_view.ui(ui, &mut self.state),
+                    Route::Settings => self.settings_view.ui(ui, &mut self.state),
                 }
             });
+
+        // Optional subtle Controller Navigation HUD bar ONLY when ON & gamepad attached
+        if self.state.prefs.controller_nav_enabled && self.state.gamepad_connected_slot.is_some() {
+            Area::new(Id::unique("gamepad_nav_hud"))
+                .anchor(Align2::CENTER_BOTTOM, Vec2::new(theme::RAIL_WIDTH * 0.5, -10.0))
+                .order(Order::Foreground)
+                .interactable(false)
+                .show(&ctx, |ui| {
+                    Frame::new()
+                        .fill(theme::with_alpha(theme::bg_rail(), 235))
+                        .stroke(Stroke::new(1.0, theme::with_alpha(theme::accent_teal(), 130)))
+                        .corner_radius(CornerRadius::same(14))
+                        .inner_margin(Margin::symmetric(12, 4))
+                        .show(ui, |ui| {
+                            ui.label(
+                                RichText::new("PAD NAV:  LB/RB Views  ·  D-Pad Focus  ·  R-Stick Scroll  ·  A Select  ·  B Back  ·  Y Play")
+                                    .font(theme::font_mono(10.5))
+                                    .color(theme::accent_teal()),
+                            );
+                        });
+                });
+        }
 
         // 4. Global Modals, Drag-and-Drop Overlay & Toasts
         modals::diff_confirm::show(&ctx, &mut self.state);
@@ -1741,6 +1973,7 @@ impl eframe::App for LauncherApp {
             json!({}),
             &self.state.app_ctx,
         );
+        self.state.app_ctx.discord_rpc.stop();
         self.state.app_ctx.locks.stop();
         self.state.app_ctx.portwatch_scheduler.stop_and_join();
         self.key_capture = None;

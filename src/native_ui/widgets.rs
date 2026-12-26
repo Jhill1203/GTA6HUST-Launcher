@@ -372,6 +372,22 @@ pub fn paint_nav_icon(
             ];
             painter.add(Shape::line(pts, stroke));
         }
+        Route::Settings => {
+            // Crisp GPU vector gear icon (inner hub + 6 radial teeth)
+            painter.circle_stroke(center, 3.2, Stroke::new(1.5, color));
+            for i in 0..6 {
+                let angle = (i as f32) * std::f32::consts::FRAC_PI_3;
+                let cos = angle.cos();
+                let sin = angle.sin();
+                painter.line_segment(
+                    [
+                        Pos2::new(center.x + cos * 4.4, center.y + sin * 4.4),
+                        Pos2::new(center.x + cos * 6.5, center.y + sin * 6.5),
+                    ],
+                    Stroke::new(1.7, color),
+                );
+            }
+        }
     }
 }
 

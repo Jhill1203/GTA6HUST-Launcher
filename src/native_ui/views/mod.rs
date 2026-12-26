@@ -6,6 +6,7 @@ pub mod mods;
 pub mod portwatch;
 pub mod runners;
 pub mod saves;
+pub mod settings;
 
 use crate::native_ui::bridge::RpcResponseMsg;
 use crate::native_ui::state::SharedAppState;

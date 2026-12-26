@@ -25,6 +25,7 @@ pub enum Route {
     Saves,
     PortWatch,
     Diagnostics,
+    Settings,
 }
 
 impl Route {
@@ -37,6 +38,7 @@ impl Route {
         Route::Saves,
         Route::PortWatch,
         Route::Diagnostics,
+        Route::Settings,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -49,6 +51,7 @@ impl Route {
             Route::Saves => "saves",
             Route::PortWatch => "portwatch",
             Route::Diagnostics => "diagnostics",
+            Route::Settings => "settings",
         }
     }
 
@@ -62,6 +65,7 @@ impl Route {
             "saves" | "save" | "save-vault" | "save_vault" => Some(Route::Saves),
             "portwatch" | "portwatch-vi" | "pw" | "tracker" => Some(Route::PortWatch),
             "diagnostics" | "diag" | "logs" | "backups" | "setup" => Some(Route::Diagnostics),
+            "settings" | "prefs" | "themes" | "config" => Some(Route::Settings),
             _ => None,
         }
     }
@@ -76,6 +80,7 @@ impl Route {
             Route::Saves => "Saves",
             Route::PortWatch => "PortWatch VI",
             Route::Diagnostics => "Diagnostics & Backups",
+            Route::Settings => "Settings",
         }
     }
 }
@@ -445,6 +450,12 @@ pub struct SharedAppState {
     pub pending_discard_all: bool,
     pub launch_in_flight: bool,
 
+    // Settings / Controller Nav / Discord / Update live shell states
+    pub key_capture_active: bool,
+    pub gamepad_connected_slot: Option<u32>,
+    pub launcher_update_tag: Option<String>,
+    pub discord_status: Option<Value>,
+
     // Automated Screenshot QA hooks
     pub screenshot_mode: bool,
     pub screenshot_state: Option<String>,
@@ -494,6 +505,10 @@ impl SharedAppState {
             pending_save_all_then_action: None,
             pending_discard_all: false,
             launch_in_flight: false,
+            key_capture_active: false,
+            gamepad_connected_slot: None,
+            launcher_update_tag: None,
+            discord_status: None,
             screenshot_mode,
             screenshot_state,
             view_ready_for_screenshot: false,
