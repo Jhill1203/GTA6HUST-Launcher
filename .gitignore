@@ -1,0 +1,23 @@
+# Cargo build outputs
+/target/
+**/*.rs.bk
+
+# Temporary / backup / log artifacts
+*.bak
+*.tmp
+*.log
+*.swp
+*.swo
+Thumbs.db
+.DS_Store
+
+# Never commit runtime launcher state or copyrighted game binaries/assets
+.launcher/
+*.exe
+*.dll
+*.asi
+*.rpf
+*.pack
+
+# Temporarily exclude local cover-derived icon until replaced with original procedural icon
+/assets/icon.ico
