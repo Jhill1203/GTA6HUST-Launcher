@@ -1,6 +1,8 @@
 use crate::core::paths::ConsoleTier;
 use crate::core::prefs::{
     ENTITLEMENT_ID_9PLVSSH8849X, ENTITLEMENT_ID_9PN4LLBR8RCH, EntitlementPrefs, LauncherPrefs,
+    ULTRAWIDE_LAYOUT_COMPACT_CENTERED, ULTRAWIDE_LAYOUT_FULL_WIDTH,
+    normalize_ultrawide_layout_mode,
 };
 use crate::native_ui::bridge::RpcResponseMsg;
 use crate::native_ui::state::{
@@ -13,10 +15,14 @@ use crate::services::graphics::presets::{
     BUILTIN_PS5_ID, BUILTIN_PS5_PRO_ID, BUILTIN_SERIES_S_ID, BUILTIN_SERIES_X_ID,
     CUSTOM_PRESET_ID,
 };
-use crate::services::graphics::schema::{ApplyWhen, NATIVE_16_9_RESOLUTIONS};
+use crate::services::graphics::schema::{
+    ApplyWhen, AspectCategory, SAFEZONE_CENTERING_PRESETS, classify_aspect,
+    detect_safezone_preset_id, is_supported_custom_resolution, is_wider_than_16_9,
+    parse_resolution_wxh,
+};
 use egui::{
-    Align2, Color32, ComboBox, CornerRadius, Frame, Margin, RichText, ScrollArea, Stroke, TextEdit,
-    Ui, Vec2,
+    Align2, Color32, ComboBox, CornerRadius, Frame, Margin, Pos2, Rect, RichText, ScrollArea,
+    Stroke, StrokeKind, TextEdit, Ui, Vec2,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -110,6 +116,7 @@ struct GraphicsDiskState {
     rr_preset: String,
     dlss_dlls: DlssDllStatus,
     vise_fg_conflict: bool,
+    ultrawide_conflicts: Vec<String>,
     crash_markers: Vec<CrashMarkerInfo>,
     lost_with: Option<String>,
     env_locked: BTreeMap<String, String>,
@@ -150,7 +157,9 @@ impl GraphicsSubTab {
 
     fn from_str_opt(s: &str) -> Option<Self> {
         match s.trim().to_ascii_lowercase().as_str() {
-            "display" | "hdr" | "monitors" | "monitor" => Some(GraphicsSubTab::Display),
+            "display" | "hdr" | "monitors" | "monitor" | "ultrawide" | "hud" => {
+                Some(GraphicsSubTab::Display)
+            }
             "upscaling" | "dlss" | "fg" => Some(GraphicsSubTab::Upscaling),
             "camera" | "postfx" | "world" => Some(GraphicsSubTab::Camera),
             "textures" | "shadows" => Some(GraphicsSubTab::Textures),
@@ -559,7 +568,11 @@ pub struct GraphicsView {
     draft_env_overrides: BTreeMap<String, String>,
     draft_lock_larp_rr: Option<bool>,
 
-    // Small native sub-modals
+    // Small native sub-modals & inline custom-resolution state
+    custom_res_input: String,
+    custom_res_error: Option<String>,
+    scroll_to_ultrawide: bool,
+    scroll_to_hud: bool,
     save_preset_modal_open: bool,
     save_preset_name: String,
     save_preset_updating_id: Option<String>,
@@ -596,6 +609,10 @@ impl Default for GraphicsView {
             draft_rr_preset: None,
             draft_env_overrides: BTreeMap::new(),
             draft_lock_larp_rr: None,
+            custom_res_input: String::new(),
+            custom_res_error: None,
+            scroll_to_ultrawide: false,
+            scroll_to_hud: false,
             save_preset_modal_open: false,
             save_preset_name: String::new(),
             save_preset_updating_id: None,
@@ -628,14 +645,17 @@ impl GraphicsView {
 
     fn classify_tab(s: &SchemaSetting) -> GraphicsSubTab {
         match s.group.as_str() {
-            "display" | "hdr" => GraphicsSubTab::Display,
+            "display" | "hdr" | "display_hdr" => GraphicsSubTab::Display,
             "upscaling" | "framegen" => GraphicsSubTab::Upscaling,
-            "camera" | "postfx" | "world" | "overlay" => GraphicsSubTab::Camera,
+            "camera" | "postfx" | "world" | "overlay" | "camera_postfx_world" => {
+                GraphicsSubTab::Camera
+            }
             "textures_shadows" => GraphicsSubTab::Textures,
             _ => match s.key.as_str() {
                 "resolution" | "display_mode" | "output_size" | "live_vsync" | "frame_rate"
                 | "hdr" | "hdr_max_nits" | "hdr_paper_white" | "hdr_shadows"
-                | "hdr_highlights" => GraphicsSubTab::Display,
+                | "hdr_highlights" | "hud_scale" | "safezone_min_x" | "safezone_min_y"
+                | "loading_art" => GraphicsSubTab::Display,
                 "upscaler" | "upscaler_mode" | "upscaler_sharpening" | "upscaler_sharpener"
                 | "ray_reconstruction" | "neural_rendering" | "neural_rendering_scale"
                 | "frame_generation" | "stay_under_screen" | "reflex" | "frame_warp" => {
@@ -662,12 +682,32 @@ impl GraphicsView {
         )
     }
 
-    fn is_ultrawide_resolution(res: &str) -> bool {
-        !res.eq_ignore_ascii_case("default")
-            && !res.is_empty()
-            && !NATIVE_16_9_RESOLUTIONS
-                .iter()
-                .any(|&n| n.eq_ignore_ascii_case(res))
+    fn aspect_badge_for_resolution(res: &str) -> Option<(AspectCategory, &'static str, BadgeTone)> {
+        if res.eq_ignore_ascii_case("default") || res.trim().is_empty() {
+            return None;
+        }
+        let (w, h) = parse_resolution_wxh(res)?;
+        let cat = classify_aspect(w, h);
+        let tone = match cat {
+            AspectCategory::Standard16x9 => BadgeTone::Neutral,
+            AspectCategory::Tall16x10 => BadgeTone::Teal,
+            AspectCategory::Ultrawide21x9 => BadgeTone::Violet,
+            AspectCategory::SuperUltrawide32x9 => BadgeTone::Pink,
+            AspectCategory::Custom => BadgeTone::Gold,
+        };
+        Some((cat, cat.badge_label(), tone))
+    }
+
+    fn format_resolution_option(res: &str) -> String {
+        if let Some((cat, lbl, _)) = Self::aspect_badge_for_resolution(res) {
+            if cat == AspectCategory::Standard16x9 {
+                format!("{res} (16:9)")
+            } else {
+                format!("{res} ({lbl})")
+            }
+        } else {
+            res.to_string()
+        }
     }
 
     fn disk_value(&self, key: &str) -> &str {
@@ -961,6 +1001,16 @@ impl GraphicsView {
             .and_then(|v| serde_json::from_value::<Vec<CrashMarkerInfo>>(v.clone()).ok())
             .unwrap_or_default();
 
+        let ultrawide_conflicts = val
+            .get("ultrawide_conflicts")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                    .collect()
+            })
+            .unwrap_or_default();
+
         GraphicsDiskState {
             active_preset_id: val
                 .get("active_preset_id")
@@ -994,6 +1044,7 @@ impl GraphicsView {
                 .get("vise_fg_conflict")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
+            ultrawide_conflicts,
             crash_markers,
             lost_with: val
                 .get("lost_with")
@@ -1099,7 +1150,7 @@ impl GraphicsView {
 
                 // Search Box
                 let search_edit = TextEdit::singleline(&mut self.search_query)
-                    .hint_text("Search 126 settings, INI keys, or LARP_* vars...")
+                    .hint_text("Search 131 settings, INI keys, or LARP_* vars...")
                     .desired_width(250.0);
                 ui.add(search_edit);
                 if !self.search_query.is_empty() && widgets::ghost_button(ui, "Clear").clicked() {
@@ -1171,6 +1222,43 @@ impl GraphicsView {
                     .truncate(),
                 )
                 .on_hover_text(&self.disk.settings_ini_path);
+
+                // Tier 3: Launcher Workspace Width Ergonomics Toggle (Centered 1600px vs Full-Width UW)
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let cur_mode = normalize_ultrawide_layout_mode(
+                        &state.prefs.ultrawide_layout_mode,
+                    );
+                    let mut mode_idx: usize =
+                        if cur_mode == ULTRAWIDE_LAYOUT_FULL_WIDTH { 1 } else { 0 };
+                    if widgets::segmented_control(
+                        ui,
+                        &mut mode_idx,
+                        &[(1, "Full-Width UW"), (0, "Centered 1600px")],
+                        true,
+                    ) {
+                        let next_mode = if mode_idx == 1 {
+                            ULTRAWIDE_LAYOUT_FULL_WIDTH
+                        } else {
+                            ULTRAWIDE_LAYOUT_COMPACT_CENTERED
+                        };
+                        state.prefs.ultrawide_layout_mode = next_mode.to_string();
+                        if let Ok(val) = serde_json::to_value(&state.prefs) {
+                            state.rpc.call(
+                                "global:save_layout_prefs",
+                                "app:save_prefs",
+                                val,
+                            );
+                        }
+                    }
+                    ui.label(
+                        RichText::new("UI Width:")
+                            .font(theme::font_body(11.0))
+                            .color(theme::text_muted()),
+                    )
+                    .on_hover_text(
+                        "Centered 1600px prevents over-stretched cards on 21:9 & 32:9 displays; Full-Width UW expands grids to 3–4 columns.",
+                    );
+                });
             });
 
             // Row 3: F10 Apply-Timing Legend (own full-width row -> zero vertical badge squishing!)
@@ -1965,8 +2053,14 @@ impl GraphicsView {
 
         match setting.key.as_str() {
             "resolution" => {
-                if Self::is_ultrawide_resolution(&eff_val) {
-                    extra_badges.push(("Ultrawide Auto-Patch".to_string(), BadgeTone::Violet));
+                if let Some((cat, lbl, tone)) = Self::aspect_badge_for_resolution(&eff_val) {
+                    if cat == AspectCategory::Standard16x9 {
+                        extra_badges.push(("16:9 Native".to_string(), BadgeTone::Neutral));
+                    } else if cat.is_ultrawide() {
+                        extra_badges.push((format!("{lbl} Auto-Patch"), tone));
+                    } else {
+                        extra_badges.push((format!("{lbl} Hosted Patch"), tone));
+                    }
                 }
             }
             "ray_reconstruction" => {
@@ -2423,6 +2517,131 @@ impl GraphicsView {
             return result;
         }
 
+        // Dedicated interactive float sliders for hud_scale (0.80..=2.00), safezone_min_x/y (0.10..=0.93), and fov_scale (0.50..=2.00)
+        if matches!(
+            setting.key.as_str(),
+            "hud_scale" | "safezone_min_x" | "safezone_min_y" | "fov_scale"
+        ) {
+            let (min_v, max_v, def_num, step_by, is_safezone) = match setting.key.as_str() {
+                "hud_scale" => (0.80_f32, 2.00_f32, 1.00_f32, 0.05_f32, false),
+                "fov_scale" => (0.50_f32, 2.00_f32, 1.00_f32, 0.05_f32, false),
+                _ => (0.10_f32, 0.93_f32, 0.93_f32, 0.01_f32, true),
+            };
+            let is_default = eff_val.eq_ignore_ascii_case("default");
+            let mut val = if is_default {
+                def_num
+            } else {
+                eff_val.parse::<f32>().unwrap_or(def_num).clamp(min_v, max_v)
+            };
+            let mut result: Option<String> = None;
+            ui.spacing_mut().slider_width = 120.0;
+
+            let mode_lbl = if is_default {
+                default_lbl.to_string()
+            } else {
+                "Custom".to_string()
+            };
+            let mode_tip = if is_default {
+                "Click to switch to a custom value".to_string()
+            } else {
+                format!("Click to restore {default_lbl}")
+            };
+
+            let draw_mode_btn = |ui: &mut Ui| -> Option<String> {
+                if ui
+                    .add_enabled(
+                        !disabled,
+                        egui::Button::new(
+                            RichText::new(&mode_lbl)
+                                .font(theme::font_semibold(11.5))
+                                .color(if is_default {
+                                    theme::text_secondary()
+                                } else {
+                                    theme::accent_teal()
+                                }),
+                        )
+                        .fill(if is_default {
+                            theme::bg_surface_2()
+                        } else {
+                            BadgeTone::Teal.fill()
+                        })
+                        .stroke(Stroke::new(
+                            1.0,
+                            if is_default {
+                                theme::border_strong()
+                            } else {
+                                BadgeTone::Teal.border()
+                            },
+                        ))
+                        .corner_radius(CornerRadius::same(7)),
+                    )
+                    .on_hover_text(&mode_tip)
+                    .clicked()
+                {
+                    Some(if is_default {
+                        format!("{def_num:.2}")
+                    } else {
+                        "default".to_string()
+                    })
+                } else {
+                    None
+                }
+            };
+
+            let readout = if is_safezone {
+                format!("{val:.2} ({}%)", (val * 100.0).round() as i32)
+            } else {
+                format!("{val:.2}x")
+            };
+
+            if ui.layout().main_dir() == egui::Direction::RightToLeft {
+                if let Some(v) = draw_mode_btn(ui) {
+                    result = Some(v);
+                }
+                if !is_default {
+                    ui.label(
+                        RichText::new(&readout)
+                            .font(theme::font_mono(11.5))
+                            .color(theme::text_primary()),
+                    );
+                    if ui
+                        .add_enabled(
+                            !disabled,
+                            egui::Slider::new(&mut val, min_v..=max_v)
+                                .step_by(f64::from(step_by))
+                                .show_value(false),
+                        )
+                        .changed()
+                    {
+                        result = Some(format!("{val:.2}"));
+                    }
+                }
+            } else {
+                if !is_default {
+                    if ui
+                        .add_enabled(
+                            !disabled,
+                            egui::Slider::new(&mut val, min_v..=max_v)
+                                .step_by(f64::from(step_by))
+                                .show_value(false),
+                        )
+                        .changed()
+                    {
+                        result = Some(format!("{val:.2}"));
+                    }
+                    ui.label(
+                        RichText::new(&readout)
+                            .font(theme::font_mono(11.5))
+                            .color(theme::text_primary()),
+                    );
+                }
+                if let Some(v) = draw_mode_btn(ui) {
+                    result = Some(v);
+                }
+            }
+            return result;
+        }
+
         // Compact 3-state segmented control for off/on switches — always shows full Default (<Value>)
         if setting.choices.len() == 2
             && setting.choices[0] == "off"
@@ -2481,11 +2700,11 @@ impl GraphicsView {
             return None;
         }
 
-        // Dropdown ComboBox for longer lists, 4-tier quality tiers, and resolution
+        // Dropdown ComboBox for longer lists, 4-tier quality tiers, and aspect-grouped resolution
         let selected_text = if eff_val.eq_ignore_ascii_case("default") {
             default_lbl.to_string()
-        } else if setting.key == "resolution" && Self::is_ultrawide_resolution(eff_val) {
-            format!("{eff_val} (Ultrawide)")
+        } else if setting.key == "resolution" {
+            Self::format_resolution_option(eff_val)
         } else {
             eff_val.to_string()
         };
@@ -2493,7 +2712,7 @@ impl GraphicsView {
         let mut picked: Option<String> = None;
         ui.add_enabled_ui(!disabled, |ui| {
             ComboBox::from_id_salt(("gfx_ctrl", &setting.key))
-                .width(210.0)
+                .width(230.0)
                 .selected_text(selected_text)
                 .show_ui(ui, |ui| {
                     if ui
@@ -2502,24 +2721,1188 @@ impl GraphicsView {
                     {
                         picked = Some("default".to_string());
                     }
-                    for choice in &setting.choices {
-                        let lbl = if setting.key == "resolution"
-                            && Self::is_ultrawide_resolution(choice)
+                    if setting.key == "resolution" {
+                        let groups = [
+                            AspectCategory::Standard16x9,
+                            AspectCategory::Tall16x10,
+                            AspectCategory::Ultrawide21x9,
+                            AspectCategory::SuperUltrawide32x9,
+                            AspectCategory::Custom,
+                        ];
+                        for group in groups {
+                            let mut matching: Vec<&String> = setting
+                                .choices
+                                .iter()
+                                .filter(|c| {
+                                    parse_resolution_wxh(c)
+                                        .map(|(w, h)| classify_aspect(w, h) == group)
+                                        .unwrap_or(group == AspectCategory::Custom)
+                                })
+                                .collect();
+                            // Sort descending by width then height within each aspect group
+                            matching.sort_by(|a, b| {
+                                let pa = parse_resolution_wxh(a).unwrap_or((0, 0));
+                                let pb = parse_resolution_wxh(b).unwrap_or((0, 0));
+                                pb.cmp(&pa)
+                            });
+                            if matching.is_empty() {
+                                continue;
+                            }
+                            ui.add_space(3.0);
+                            ui.label(
+                                RichText::new(group.group_heading())
+                                    .font(theme::font_semibold(10.5))
+                                    .color(theme::text_muted()),
+                            );
+                            for choice in matching {
+                                let lbl = Self::format_resolution_option(choice);
+                                if ui
+                                    .selectable_label(eff_val.eq_ignore_ascii_case(choice), lbl)
+                                    .clicked()
+                                {
+                                    picked = Some(choice.clone());
+                                }
+                            }
+                        }
+                        // Preserve any active custom WxH not in the preset dropdown
+                        if !eff_val.eq_ignore_ascii_case("default")
+                            && !setting
+                                .choices
+                                .iter()
+                                .any(|c| c.eq_ignore_ascii_case(eff_val))
                         {
-                            format!("{choice} (Ultrawide)")
-                        } else {
-                            choice.clone()
-                        };
-                        if ui
-                            .selectable_label(eff_val.eq_ignore_ascii_case(choice), lbl)
-                            .clicked()
-                        {
-                            picked = Some(choice.clone());
+                            ui.add_space(3.0);
+                            ui.label(
+                                RichText::new("Active Custom Resolution")
+                                    .font(theme::font_semibold(10.5))
+                                    .color(theme::accent_gold()),
+                            );
+                            let lbl = Self::format_resolution_option(eff_val);
+                            let _ = ui.selectable_label(true, lbl);
+                        }
+                    } else {
+                        for choice in &setting.choices {
+                            if ui
+                                .selectable_label(eff_val.eq_ignore_ascii_case(choice), choice)
+                                .clicked()
+                            {
+                                picked = Some(choice.clone());
+                            }
                         }
                     }
                 });
         });
         picked
+    }
+
+    fn render_ultrawide_framing_card(&mut self, ui: &mut Ui, state: &mut SharedAppState) {
+        let locked = state.is_game_running();
+        let target_mon = state.monitors.effective_target().cloned();
+        let eff_res = self.effective_value("resolution");
+        let eff_mode = self.effective_value("display_mode");
+        let eff_output = self.effective_value("output_size");
+        let eff_loading = self.effective_value("loading_art");
+        let uw_env = self.effective_env("LARP_ULTRAWIDE");
+        let no_lb_env = self.effective_env("LARP_NO_LETTERBOX");
+
+        let resolved_dims: Option<(u32, u32)> = if eff_res.eq_ignore_ascii_case("default") {
+            target_mon
+                .as_ref()
+                .map(|m| (m.width.max(0) as u32, m.height.max(0) as u32))
+        } else {
+            parse_resolution_wxh(&eff_res)
+        };
+        let resolved_cat = resolved_dims.map(|(w, h)| classify_aspect(w, h));
+        let is_uw_active = resolved_dims.is_some_and(|(w, h)| is_wider_than_16_9(w, h));
+        let uw_disabled = uw_env == "0";
+        let accent = if uw_disabled && is_uw_active {
+            theme::accent_gold()
+        } else if is_uw_active {
+            theme::accent_pink()
+        } else {
+            theme::accent_teal()
+        };
+
+        let mut next_setting: Option<(String, String)> = None;
+        let mut next_env: Option<(String, String)> = None;
+
+        widgets::accent_card(ui, accent, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 8.0;
+
+            // Header + Live Aspect & Target Monitor Status Pills
+            ui.horizontal_wrapped(|ui| {
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            RichText::new("Ultrawide, Aspect Ratio & Framing")
+                                .font(theme::font_display(14.5))
+                                .color(theme::text_primary()),
+                        );
+                        if let Some((cat, lbl, tone)) = Self::aspect_badge_for_resolution(&eff_res)
+                        {
+                            widgets::pill_badge(ui, &format!("{eff_res} · {lbl}"), tone);
+                            if cat.is_ultrawide() && !uw_disabled {
+                                widgets::pill_badge(
+                                    ui,
+                                    "Built-In Hustler Patch",
+                                    BadgeTone::Mint,
+                                );
+                            }
+                        } else if let Some(ref m) = target_mon {
+                            let mw = m.width.max(0) as u32;
+                            let mh = m.height.max(0) as u32;
+                            let m_cat = classify_aspect(mw, mh);
+                            let m_tone = if m_cat.is_ultrawide() {
+                                BadgeTone::Violet
+                            } else if m_cat == AspectCategory::Tall16x10 {
+                                BadgeTone::Teal
+                            } else {
+                                BadgeTone::Neutral
+                            };
+                            widgets::pill_badge(
+                                ui,
+                                &format!(
+                                    "Default · Target #{} {}x{} ({})",
+                                    m.index + 1,
+                                    m.width,
+                                    m.height,
+                                    m_cat.badge_label()
+                                ),
+                                m_tone,
+                            );
+                        }
+                        if uw_disabled {
+                            widgets::pill_badge(ui, "LARP_ULTRAWIDE=0", BadgeTone::Gold);
+                        }
+                    });
+                    ui.label(
+                        RichText::new(
+                            "Native Hustler ultrawide framing for 16:10, 21:9, 32:9 & custom WxH resolutions, cutscene letterboxing, and loading art.",
+                        )
+                        .font(theme::font_body(11.5))
+                        .color(theme::text_secondary()),
+                    );
+                });
+            });
+
+            // Row 1: 1-Click Match Target Monitor + Ultrawide Preset Chips + Custom WxH Input
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                if let Some(ref m) = target_mon {
+                    let mw = m.width.max(0) as u32;
+                    let mh = m.height.max(0) as u32;
+                    let target_wxh = format!("{mw}x{mh}");
+                    let supported = is_supported_custom_resolution(mw, mh);
+                    let already_matched = eff_res.eq_ignore_ascii_case(&target_wxh);
+                    let btn_lbl = format!("Match Monitor #{} ({target_wxh})", m.index + 1);
+                    let tip = if !supported {
+                        format!(
+                            "{target_wxh} exceeds Hustler's hosted 14.4 MP pixel budget (640x360..8192x4320)."
+                        )
+                    } else if already_matched {
+                        format!("Resolution already matches target monitor ({target_wxh}).")
+                    } else {
+                        format!(
+                            "Set resolution = {target_wxh} ({}) to match your selected target display.",
+                            classify_aspect(mw, mh).badge_label()
+                        )
+                    };
+                    if ui
+                        .add_enabled(
+                            !locked && supported && !already_matched,
+                            egui::Button::new(
+                                RichText::new(btn_lbl)
+                                    .font(theme::font_semibold(11.5))
+                                    .color(theme::accent_teal()),
+                            )
+                            .fill(BadgeTone::Teal.fill())
+                            .stroke(Stroke::new(1.0, BadgeTone::Teal.border()))
+                            .corner_radius(CornerRadius::same(7)),
+                        )
+                        .on_hover_text(tip)
+                        .clicked()
+                    {
+                        self.custom_res_error = None;
+                        next_setting = Some(("resolution".to_string(), target_wxh));
+                    }
+                }
+
+                for &(res_val, chip_lbl) in &[
+                    ("2560x1080", "21:9 1080p"),
+                    ("3440x1440", "21:9 1440p"),
+                    ("3840x1600", "21:9 1600p"),
+                    ("5120x1440", "32:9 DQHD"),
+                    ("default", "Auto"),
+                ] {
+                    let active = eff_res.eq_ignore_ascii_case(res_val);
+                    let btn = egui::Button::new(
+                        RichText::new(chip_lbl)
+                            .font(theme::font_semibold(11.0))
+                            .color(if active {
+                                theme::text_primary()
+                            } else {
+                                theme::text_secondary()
+                            }),
+                    )
+                    .fill(if active {
+                        theme::with_alpha(theme::accent_pink(), 54)
+                    } else {
+                        theme::bg_surface_2()
+                    })
+                    .stroke(Stroke::new(
+                        1.0,
+                        if active {
+                            theme::accent_pink()
+                        } else {
+                            theme::border_subtle()
+                        },
+                    ))
+                    .corner_radius(CornerRadius::same(7));
+                    if ui.add_enabled(!locked, btn).clicked() {
+                        self.custom_res_error = None;
+                        next_setting = Some(("resolution".to_string(), res_val.to_string()));
+                    }
+                }
+
+                // Inline Custom WxH Input
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new("Custom:")
+                        .font(theme::font_semibold(11.5))
+                        .color(theme::text_muted()),
+                );
+                let te_resp = ui.add_enabled(
+                    !locked,
+                    TextEdit::singleline(&mut self.custom_res_input)
+                        .hint_text("3840x1200")
+                        .desired_width(106.0),
+                );
+                let submit_custom = ui
+                    .add_enabled(
+                        !locked && !self.custom_res_input.trim().is_empty(),
+                        egui::Button::new(
+                            RichText::new("Set WxH")
+                                .font(theme::font_semibold(11.5))
+                                .color(theme::text_primary()),
+                        )
+                        .fill(theme::bg_surface_2())
+                        .stroke(Stroke::new(1.0, theme::border_strong()))
+                        .corner_radius(CornerRadius::same(7)),
+                    )
+                    .clicked()
+                    || (te_resp.lost_focus()
+                        && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                        && !self.custom_res_input.trim().is_empty());
+
+                if submit_custom {
+                    let raw = self.custom_res_input.trim();
+                    match parse_resolution_wxh(raw) {
+                        Some((w, h)) if is_supported_custom_resolution(w, h) => {
+                            self.custom_res_error = None;
+                            let canon = format!("{w}x{h}");
+                            self.custom_res_input = canon.clone();
+                            next_setting = Some(("resolution".to_string(), canon));
+                        }
+                        Some((w, h)) => {
+                            let mp = (f64::from(w) * f64::from(h)) / 1_000_000.0;
+                            self.custom_res_error = Some(format!(
+                                "{w}x{h} ({mp:.2} MP) is outside Hustler's hosted envelope (640x360..8192x4320, <= 14.40 MP)."
+                            ));
+                        }
+                        None => {
+                            self.custom_res_error = Some(
+                                "Enter width x height as WxH (e.g. 3840x1200 or 2560x1080)."
+                                    .to_string(),
+                            );
+                        }
+                    }
+                }
+            });
+
+            if let Some(ref err) = self.custom_res_error {
+                ui.label(
+                    RichText::new(err)
+                        .font(theme::font_body(11.5))
+                        .color(theme::accent_crimson()),
+                );
+            }
+
+            // Row 2: 2-Column Framing Controls (LARP_ULTRAWIDE, LARP_NO_LETTERBOX, output_size, loading_art)
+            ui.columns(2, |cols| {
+                // Column 1: Hustler Ultrawide Patch & Cutscene Letterbox Env
+                Frame::new()
+                    .fill(theme::bg_input())
+                    .stroke(Stroke::new(1.0, theme::border_subtle()))
+                    .corner_radius(CornerRadius::same(8))
+                    .inner_margin(Margin::symmetric(10, 8))
+                    .show(&mut cols[0], |ui| {
+                        ui.set_min_width(ui.available_width());
+                        ui.spacing_mut().item_spacing.y = 6.0;
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new("Built-In Ultrawide Patch")
+                                    .font(theme::font_semibold(12.0))
+                                    .color(theme::text_primary()),
+                            )
+                            .on_hover_text(
+                                "LARP_ULTRAWIDE: enabled automatically for non-16:9 resolutions. Set Force Off (0) only for troubleshooting.",
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    let mut idx: usize = if uw_disabled { 1 } else { 0 };
+                                    if widgets::segmented_control(
+                                        ui,
+                                        &mut idx,
+                                        &[(1, "Force Off"), (0, "Auto (On)")],
+                                        !locked,
+                                    ) {
+                                        let v = if idx == 1 {
+                                            "0".to_string()
+                                        } else {
+                                            String::new()
+                                        };
+                                        next_env = Some(("LARP_ULTRAWIDE".to_string(), v));
+                                    }
+                                },
+                            );
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new("Cutscene Letterboxing")
+                                    .font(theme::font_semibold(12.0))
+                                    .color(theme::text_primary()),
+                            )
+                            .on_hover_text(
+                                "LARP_NO_LETTERBOX: Auto removes 2.39:1 bars on displays wider than 16:9; Always On removes them on 16:9 too; Keep Bars preserves cinematic bars.",
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    let mut idx: usize = match no_lb_env.as_str() {
+                                        "1" => 1,
+                                        "0" => 2,
+                                        _ => 0,
+                                    };
+                                    if widgets::segmented_control(
+                                        ui,
+                                        &mut idx,
+                                        &[(2, "Keep Bars"), (1, "Always Off"), (0, "Auto")],
+                                        !locked,
+                                    ) {
+                                        let v = match idx {
+                                            1 => "1".to_string(),
+                                            2 => "0".to_string(),
+                                            _ => String::new(),
+                                        };
+                                        next_env = Some(("LARP_NO_LETTERBOX".to_string(), v));
+                                    }
+                                },
+                            );
+                        });
+                    });
+
+                // Column 2: Window Framing (output_size) & Loading Screen Art (loading_art)
+                Frame::new()
+                    .fill(theme::bg_input())
+                    .stroke(Stroke::new(1.0, theme::border_subtle()))
+                    .corner_radius(CornerRadius::same(8))
+                    .inner_margin(Margin::symmetric(10, 8))
+                    .show(&mut cols[1], |ui| {
+                        ui.set_min_width(ui.available_width());
+                        ui.spacing_mut().item_spacing.y = 6.0;
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new("Window Output Framing")
+                                    .font(theme::font_semibold(12.0))
+                                    .color(theme::text_primary()),
+                            )
+                            .on_hover_text(
+                                "output_size: Screen (default) preserves aspect ratio without stretching; Picture locks window size to render size.",
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    let mut idx: usize =
+                                        if eff_output.eq_ignore_ascii_case("screen") {
+                                            1
+                                        } else if eff_output.eq_ignore_ascii_case("picture") {
+                                            2
+                                        } else {
+                                            0
+                                        };
+                                    if widgets::segmented_control(
+                                        ui,
+                                        &mut idx,
+                                        &[(2, "Picture"), (1, "Screen"), (0, "Default")],
+                                        !locked,
+                                    ) {
+                                        let v = match idx {
+                                            1 => "screen",
+                                            2 => "picture",
+                                            _ => "default",
+                                        };
+                                        next_setting =
+                                            Some(("output_size".to_string(), v.to_string()));
+                                    }
+                                },
+                            );
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new("Loading Screen Art")
+                                    .font(theme::font_semibold(12.0))
+                                    .color(theme::text_primary()),
+                            )
+                            .on_hover_text(
+                                "loading_art: Fit keeps 16:9 key art uncropped with pillarboxes; Fill crops slightly to fill 21:9/32:9 edge-to-edge.",
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    let mut idx: usize = if eff_loading.eq_ignore_ascii_case("fit")
+                                    {
+                                        1
+                                    } else if eff_loading.eq_ignore_ascii_case("fill") {
+                                        2
+                                    } else {
+                                        0
+                                    };
+                                    if widgets::segmented_control(
+                                        ui,
+                                        &mut idx,
+                                        &[(2, "Fill"), (1, "Fit"), (0, "Default (Fit)")],
+                                        !locked,
+                                    ) {
+                                        let v = match idx {
+                                            1 => "fit",
+                                            2 => "fill",
+                                            _ => "default",
+                                        };
+                                        next_setting =
+                                            Some(("loading_art".to_string(), v.to_string()));
+                                    }
+                                },
+                            );
+                        });
+                    });
+            });
+
+            // Smart Contextual Guard Banners
+            if !self.disk.ultrawide_conflicts.is_empty() {
+                widgets::callout_banner(
+                    ui,
+                    BadgeTone::Gold,
+                    "External Ultrawide / HUD Injector Conflict Detected",
+                    &format!(
+                        "Found {} alongside Hustler's built-in ultrawide & safezone hooks. Double-patching can break HUD scaling or crash on boot — disable or remove the external DLL in Mod Manager.",
+                        self.disk.ultrawide_conflicts.join(", ")
+                    ),
+                    None,
+                );
+            }
+
+            if uw_disabled && is_uw_active {
+                widgets::callout_banner(
+                    ui,
+                    BadgeTone::Gold,
+                    "Built-In Ultrawide Patch Disabled (LARP_ULTRAWIDE = 0)",
+                    "An ultrawide resolution is active while LARP_ULTRAWIDE = 0. The engine will fall back to 16:9 pillarboxing or stretched framing until re-enabled.",
+                    None,
+                );
+            } else if eff_mode.eq_ignore_ascii_case("fullscreen")
+                && resolved_cat.is_some_and(|c| c.is_ultrawide())
+            {
+                widgets::callout_banner(
+                    ui,
+                    BadgeTone::Teal,
+                    "Tip: Borderless Mode Recommended for Ultrawide",
+                    "Exclusive fullscreen can stretch or clip alt-tabbed ultrawide windows on multi-monitor setups. Borderless (Default) keeps exact pixel-1:1 framing.",
+                    None,
+                );
+            }
+
+            if let Some(ref m) = target_mon {
+                let mw = m.width.max(0) as u32;
+                let mh = m.height.max(0) as u32;
+                if !m.is_primary
+                    && eff_res.eq_ignore_ascii_case("default")
+                    && is_wider_than_16_9(mw, mh)
+                {
+                    widgets::callout_banner(
+                        ui,
+                        BadgeTone::Gold,
+                        "Secondary Ultrawide Monitor Selected with Default Resolution",
+                        &format!(
+                            "Hustler's `resolution = default` probes your primary display size. Click \"Match Monitor #{} ({}x{})\" above so the game renders natively on your ultrawide target.",
+                            m.index + 1,
+                            m.width,
+                            m.height
+                        ),
+                        None,
+                    );
+                }
+            }
+
+            if let Some((w, h)) = resolved_dims {
+                if w >= 5120 {
+                    let mp = (f64::from(w) * f64::from(h)) / 1_000_000.0;
+                    widgets::callout_banner(
+                        ui,
+                        BadgeTone::Violet,
+                        &format!("High-Pixel Super-Ultrawide / 5K Advisory ({w}x{h} · {mp:.1} MP)"),
+                        "5120px+ resolutions increase render-target & RT BVH VRAM demand. DLSS Quality/Balanced + checking LARP_VRAM_BUDGET_MB in Launch Env is recommended.",
+                        None,
+                    );
+                }
+            }
+        });
+
+        if let Some((k, v)) = next_setting {
+            self.set_setting_draft(&k, v, state);
+        }
+        if let Some((k, v)) = next_env {
+            self.set_env_draft(&k, v, state);
+        }
+    }
+
+    fn render_hud_safezone_card(&mut self, ui: &mut Ui, state: &mut SharedAppState) {
+        let locked = state.is_game_running();
+        let eff_hud = self.effective_value("hud_scale");
+        let eff_szx = self.effective_value("safezone_min_x");
+        let eff_szy = self.effective_value("safezone_min_y");
+        let eff_fov = self.effective_value("fov_scale");
+        let eff_fpv = self.effective_value("first_person_fov");
+        let eff_panel_scale = self.effective_value("panel_scale");
+        let eff_panel_side = self.effective_value("panel_side");
+        let eff_vignette = self.effective_value("vignette");
+        let eff_aim_vig = self.effective_value("aim_vignette");
+        let eff_dark_edges = self.effective_value("dark_edges");
+        let eff_res = self.effective_value("resolution");
+
+        let active_preset = detect_safezone_preset_id(&eff_szx, &eff_szy);
+        let active_preset_label = SAFEZONE_CENTERING_PRESETS
+            .iter()
+            .find(|(id, _, _, _)| *id == active_preset)
+            .map(|(_, lbl, _, _)| *lbl)
+            .unwrap_or("Custom Safezone");
+
+        let mut changes: Vec<(String, String)> = Vec::new();
+
+        widgets::accent_card(ui, theme::accent_violet(), |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 8.0;
+
+            // Header
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    RichText::new("In-Game HUD, Safezone & FOV Adjustment")
+                        .font(theme::font_display(14.5))
+                        .color(theme::text_primary()),
+                );
+                widgets::pill_badge(ui, active_preset_label, BadgeTone::Violet);
+                widgets::pill_badge(ui, "Restart Required", BadgeTone::Gold);
+            });
+            ui.label(
+                RichText::new(
+                    "Adjust GTA VI's native HUD scale, lower the in-game Display Safe Zone slider floor below 0.93 to center the minimap on 21:9/32:9 displays, and tune camera FOV.",
+                )
+                .font(theme::font_body(11.5))
+                .color(theme::text_secondary()),
+            );
+
+            // Row 1: 1-Click Safezone Centering Presets
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                ui.label(
+                    RichText::new("HUD Safezone Presets:")
+                        .font(theme::font_semibold(11.5))
+                        .color(theme::text_muted()),
+                );
+                for &(pid, plbl, px, py) in SAFEZONE_CENTERING_PRESETS {
+                    let is_active = active_preset == pid;
+                    let btn = egui::Button::new(
+                        RichText::new(plbl)
+                            .font(theme::font_semibold(11.5))
+                            .color(if is_active {
+                                theme::text_primary()
+                            } else {
+                                theme::text_secondary()
+                            }),
+                    )
+                    .fill(if is_active {
+                        theme::with_alpha(theme::accent_violet(), 62)
+                    } else {
+                        theme::bg_surface_2()
+                    })
+                    .stroke(Stroke::new(
+                        if is_active { 1.2 } else { 1.0 },
+                        if is_active {
+                            theme::accent_violet()
+                        } else {
+                            theme::border_subtle()
+                        },
+                    ))
+                    .corner_radius(CornerRadius::same(7));
+                    if ui.add_enabled(!locked, btn).clicked() {
+                        if pid == "edge" {
+                            changes.push(("safezone_min_x".to_string(), "default".to_string()));
+                            changes.push(("safezone_min_y".to_string(), "default".to_string()));
+                        } else {
+                            changes.push(("safezone_min_x".to_string(), px.to_string()));
+                            changes.push(("safezone_min_y".to_string(), py.to_string()));
+                        }
+                    }
+                }
+                if active_preset == "custom" {
+                    widgets::pill_badge(ui, "Custom Margins", BadgeTone::Gold);
+                }
+            });
+
+            // Row 2: 2-Column Core Sliders + Visual Safezone Preview
+            let szx_num = if eff_szx.eq_ignore_ascii_case("default") {
+                0.93_f32
+            } else {
+                eff_szx.parse::<f32>().unwrap_or(0.93).clamp(0.10, 0.93)
+            };
+            let szy_num = if eff_szy.eq_ignore_ascii_case("default") {
+                0.93_f32
+            } else {
+                eff_szy.parse::<f32>().unwrap_or(0.93).clamp(0.10, 0.93)
+            };
+            let hud_num = if eff_hud.eq_ignore_ascii_case("default") {
+                1.00_f32
+            } else {
+                eff_hud.parse::<f32>().unwrap_or(1.00).clamp(0.80, 2.00)
+            };
+            let fov_num = if eff_fov.eq_ignore_ascii_case("default") {
+                1.00_f32
+            } else {
+                eff_fov.parse::<f32>().unwrap_or(1.00).clamp(0.50, 2.00)
+            };
+            let fpv_num = if eff_fpv.eq_ignore_ascii_case("default") {
+                80_i32
+            } else {
+                eff_fpv.parse::<i32>().unwrap_or(80).clamp(60, 120)
+            };
+
+            ui.columns(2, |cols| {
+                // Left Col: HUD Scale + Safezone X & Y Sliders
+                Frame::new()
+                    .fill(theme::bg_input())
+                    .stroke(Stroke::new(1.0, theme::border_subtle()))
+                    .corner_radius(CornerRadius::same(8))
+                    .inner_margin(Margin::symmetric(10, 8))
+                    .show(&mut cols[0], |ui| {
+                        ui.set_min_width(ui.available_width());
+                        ui.spacing_mut().item_spacing.y = 6.0;
+                        ui.spacing_mut().slider_width = 135.0;
+
+                        // HUD Scale
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new("In-Game HUD Scale")
+                                    .font(theme::font_semibold(12.0))
+                                    .color(theme::text_primary()),
+                            )
+                            .on_hover_text(
+                                "hud_scale (0.80–2.00): scales GTA VI's native interface & minimap. Values < 1.0 shrink HUD elements; values > 1.0 enlarge them.",
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if !eff_hud.eq_ignore_ascii_case("default")
+                                        && widgets::ghost_button(ui, "1.00x")
+                                            .on_hover_text("Reset hud_scale to Default (1.00)")
+                                            .clicked()
+                                        && !locked
+                                    {
+                                        changes.push((
+                                            "hud_scale".to_string(),
+                                            "default".to_string(),
+                                        ));
+                                    }
+                                    ui.label(
+                                        RichText::new(format!("{hud_num:.2}x"))
+                                            .font(theme::font_mono(11.5))
+                                            .color(if eff_hud.eq_ignore_ascii_case("default") {
+                                                theme::text_muted()
+                                            } else {
+                                                theme::accent_teal()
+                                            }),
+                                    );
+                                    let mut v = hud_num;
+                                    if ui
+                                        .add_enabled(
+                                            !locked,
+                                            egui::Slider::new(&mut v, 0.80..=2.00)
+                                                .step_by(0.05)
+                                                .show_value(false),
+                                        )
+                                        .changed()
+                                    {
+                                        let next = if (v - 1.0).abs() < 0.005 {
+                                            "default".to_string()
+                                        } else {
+                                            format!("{v:.2}")
+                                        };
+                                        changes.push(("hud_scale".to_string(), next));
+                                    }
+                                },
+                            );
+                        });
+
+                        // Safezone Horizontal Floor
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new("Safezone Width Floor (X)")
+                                    .font(theme::font_semibold(12.0))
+                                    .color(theme::text_primary()),
+                            )
+                            .on_hover_text(
+                                "safezone_min_x (0.10–0.93): minimum horizontal span of the in-game Display Safe Zone slider (0.75 for 21:9, 0.50 for 32:9).",
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if !eff_szx.eq_ignore_ascii_case("default")
+                                        && widgets::ghost_button(ui, "0.93")
+                                            .on_hover_text("Reset safezone_min_x to stock 0.93")
+                                            .clicked()
+                                        && !locked
+                                    {
+                                        changes.push((
+                                            "safezone_min_x".to_string(),
+                                            "default".to_string(),
+                                        ));
+                                    }
+                                    ui.label(
+                                        RichText::new(format!("{szx_num:.2}"))
+                                            .font(theme::font_mono(11.5))
+                                            .color(if eff_szx.eq_ignore_ascii_case("default") {
+                                                theme::text_muted()
+                                            } else {
+                                                theme::accent_violet()
+                                            }),
+                                    );
+                                    let mut v = szx_num;
+                                    if ui
+                                        .add_enabled(
+                                            !locked,
+                                            egui::Slider::new(&mut v, 0.10..=0.93)
+                                                .step_by(0.01)
+                                                .show_value(false),
+                                        )
+                                        .changed()
+                                    {
+                                        let next = if (v - 0.93).abs() < 0.005 {
+                                            "default".to_string()
+                                        } else {
+                                            format!("{v:.2}")
+                                        };
+                                        changes.push(("safezone_min_x".to_string(), next));
+                                    }
+                                },
+                            );
+                        });
+
+                        // Safezone Vertical Floor
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new("Safezone Height Floor (Y)")
+                                    .font(theme::font_semibold(12.0))
+                                    .color(theme::text_primary()),
+                            )
+                            .on_hover_text(
+                                "safezone_min_y (0.10–0.93): minimum vertical span of the in-game Display Safe Zone slider (0.93 keeps top/bottom edges standard).",
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if !eff_szy.eq_ignore_ascii_case("default")
+                                        && widgets::ghost_button(ui, "0.93")
+                                            .on_hover_text("Reset safezone_min_y to stock 0.93")
+                                            .clicked()
+                                        && !locked
+                                    {
+                                        changes.push((
+                                            "safezone_min_y".to_string(),
+                                            "default".to_string(),
+                                        ));
+                                    }
+                                    ui.label(
+                                        RichText::new(format!("{szy_num:.2}"))
+                                            .font(theme::font_mono(11.5))
+                                            .color(if eff_szy.eq_ignore_ascii_case("default") {
+                                                theme::text_muted()
+                                            } else {
+                                                theme::accent_violet()
+                                            }),
+                                    );
+                                    let mut v = szy_num;
+                                    if ui
+                                        .add_enabled(
+                                            !locked,
+                                            egui::Slider::new(&mut v, 0.10..=0.93)
+                                                .step_by(0.01)
+                                                .show_value(false),
+                                        )
+                                        .changed()
+                                    {
+                                        let next = if (v - 0.93).abs() < 0.005 {
+                                            "default".to_string()
+                                        } else {
+                                            format!("{v:.2}")
+                                        };
+                                        changes.push(("safezone_min_y".to_string(), next));
+                                    }
+                                },
+                            );
+                        });
+                    });
+
+                // Right Col: Camera FOV Scale + First-Person FOV + Live Safezone Visual Preview
+                Frame::new()
+                    .fill(theme::bg_input())
+                    .stroke(Stroke::new(1.0, theme::border_subtle()))
+                    .corner_radius(CornerRadius::same(8))
+                    .inner_margin(Margin::symmetric(10, 8))
+                    .show(&mut cols[1], |ui| {
+                        ui.set_min_width(ui.available_width());
+                        ui.spacing_mut().item_spacing.y = 6.0;
+                        ui.spacing_mut().slider_width = 135.0;
+
+                        // Camera FOV Scale
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new("Camera FOV Scale")
+                                    .font(theme::font_semibold(12.0))
+                                    .color(theme::text_primary()),
+                            )
+                            .on_hover_text(
+                                "fov_scale (0.50–2.00): global camera FOV multiplier (works on both 16:9 and ultrawide).",
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if !eff_fov.eq_ignore_ascii_case("default")
+                                        && widgets::ghost_button(ui, "1.00x")
+                                            .on_hover_text("Reset fov_scale to Default (1.00)")
+                                            .clicked()
+                                        && !locked
+                                    {
+                                        changes.push((
+                                            "fov_scale".to_string(),
+                                            "default".to_string(),
+                                        ));
+                                    }
+                                    ui.label(
+                                        RichText::new(format!("{fov_num:.2}x"))
+                                            .font(theme::font_mono(11.5))
+                                            .color(if eff_fov.eq_ignore_ascii_case("default") {
+                                                theme::text_muted()
+                                            } else {
+                                                theme::accent_teal()
+                                            }),
+                                    );
+                                    let mut v = fov_num;
+                                    if ui
+                                        .add_enabled(
+                                            !locked,
+                                            egui::Slider::new(&mut v, 0.50..=2.00)
+                                                .step_by(0.05)
+                                                .show_value(false),
+                                        )
+                                        .changed()
+                                    {
+                                        let next = if (v - 1.0).abs() < 0.005 {
+                                            "default".to_string()
+                                        } else {
+                                            format!("{v:.2}")
+                                        };
+                                        changes.push(("fov_scale".to_string(), next));
+                                    }
+                                },
+                            );
+                        });
+
+                        // First-Person FOV
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new("First-Person FOV")
+                                    .font(theme::font_semibold(12.0))
+                                    .color(theme::text_primary()),
+                            )
+                            .on_hover_text(
+                                "first_person_fov (60–120 deg): on-foot & vehicle first-person camera FOV.",
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if !eff_fpv.eq_ignore_ascii_case("default")
+                                        && widgets::ghost_button(ui, "Game")
+                                            .on_hover_text("Reset first_person_fov to Default (game)")
+                                            .clicked()
+                                        && !locked
+                                    {
+                                        changes.push((
+                                            "first_person_fov".to_string(),
+                                            "default".to_string(),
+                                        ));
+                                    }
+                                    ui.label(
+                                        RichText::new(if eff_fpv.eq_ignore_ascii_case("default") {
+                                            "game".to_string()
+                                        } else {
+                                            format!("{fpv_num}°")
+                                        })
+                                        .font(theme::font_mono(11.5))
+                                        .color(if eff_fpv.eq_ignore_ascii_case("default") {
+                                            theme::text_muted()
+                                        } else {
+                                            theme::accent_teal()
+                                        }),
+                                    );
+                                    let mut v = fpv_num;
+                                    if ui
+                                        .add_enabled(
+                                            !locked,
+                                            egui::Slider::new(&mut v, 60..=120).show_value(false),
+                                        )
+                                        .changed()
+                                    {
+                                        changes.push((
+                                            "first_person_fov".to_string(),
+                                            v.to_string(),
+                                        ));
+                                    }
+                                },
+                            );
+                        });
+
+                        // Compact GPU-Painted HUD Safezone Framing Preview Bar
+                        let preview_size = Vec2::new(ui.available_width().max(140.0), 30.0);
+                        let (outer_rect, _) =
+                            ui.allocate_exact_size(preview_size, egui::Sense::hover());
+                        let p = ui.painter();
+                        p.rect_filled(outer_rect, CornerRadius::same(5), theme::bg_canvas());
+                        p.rect_stroke(
+                            outer_rect,
+                            CornerRadius::same(5),
+                            Stroke::new(1.0, theme::border_strong()),
+                            StrokeKind::Inside,
+                        );
+                        let inner_w = (outer_rect.width() * szx_num).max(28.0);
+                        let inner_h = (outer_rect.height() * szy_num).max(12.0);
+                        let safe_rect = Rect::from_center_size(
+                            outer_rect.center(),
+                            Vec2::new(inner_w, inner_h),
+                        );
+                        p.rect_filled(
+                            safe_rect,
+                            CornerRadius::same(3),
+                            theme::with_alpha(theme::accent_violet(), 44),
+                        );
+                        p.rect_stroke(
+                            safe_rect,
+                            CornerRadius::same(3),
+                            Stroke::new(1.2, theme::accent_violet()),
+                            StrokeKind::Inside,
+                        );
+                        // Tiny bottom-left minimap anchor marker scaled by hud_scale
+                        let mm_w = (14.0 * hud_num.clamp(0.8, 1.5)).min(inner_w * 0.35);
+                        let mm_h = (7.0 * hud_num.clamp(0.8, 1.5)).min(inner_h * 0.48);
+                        let mm_rect = Rect::from_min_size(
+                            Pos2::new(safe_rect.left() + 3.0, safe_rect.bottom() - mm_h - 2.0),
+                            Vec2::new(mm_w, mm_h),
+                        );
+                        p.rect_filled(mm_rect, CornerRadius::same(2), theme::accent_teal());
+                        let aspect_tag = Self::aspect_badge_for_resolution(&eff_res)
+                            .map(|(_, l, _)| l)
+                            .unwrap_or("Monitor");
+                        p.text(
+                            safe_rect.center(),
+                            Align2::CENTER_CENTER,
+                            format!(
+                                "HUD Safezone {}% × {}% ({aspect_tag})",
+                                (szx_num * 100.0).round() as i32,
+                                (szy_num * 100.0).round() as i32
+                            ),
+                            theme::font_mono(9.5),
+                            theme::text_primary(),
+                        );
+                    });
+            });
+
+            // Row 3: Clearly Separated Hustler F9 Perf Overlay vs Ultrawide Edge-Cleanup Post-FX
+            ui.columns(2, |cols| {
+                // Hustler F9 Perf Overlay (Explicitly separated from GTA HUD)
+                Frame::new()
+                    .fill(theme::bg_canvas())
+                    .stroke(Stroke::new(1.0, theme::border_subtle()))
+                    .corner_radius(CornerRadius::same(8))
+                    .inner_margin(Margin::symmetric(10, 7))
+                    .show(&mut cols[0], |ui| {
+                        ui.set_min_width(ui.available_width());
+                        ui.spacing_mut().item_spacing.y = 5.0;
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(
+                                RichText::new("Hustler F9 Perf Overlay")
+                                    .font(theme::font_semibold(11.5))
+                                    .color(theme::text_primary()),
+                            );
+                            widgets::pill_badge(ui, "Not GTA HUD", BadgeTone::Muted);
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new("Scale / Side:")
+                                    .font(theme::font_body(11.0))
+                                    .color(theme::text_muted()),
+                            );
+                            ui.add_enabled_ui(!locked, |ui| {
+                                ComboBox::from_id_salt("uw_card_panel_scale")
+                                    .width(105.0)
+                                    .selected_text(
+                                        if eff_panel_scale.eq_ignore_ascii_case("default") {
+                                            "Default (100%)"
+                                        } else {
+                                            eff_panel_scale.as_str()
+                                        },
+                                    )
+                                    .show_ui(ui, |ui| {
+                                        if ui
+                                            .selectable_label(
+                                                eff_panel_scale.eq_ignore_ascii_case("default"),
+                                                "Default (100%)",
+                                            )
+                                            .clicked()
+                                        {
+                                            changes.push((
+                                                "panel_scale".to_string(),
+                                                "default".to_string(),
+                                            ));
+                                        }
+                                        for c in ["50%", "75%", "100%", "125%", "150%", "200%", "250%"] {
+                                            if ui
+                                                .selectable_label(
+                                                    eff_panel_scale.eq_ignore_ascii_case(c),
+                                                    c,
+                                                )
+                                                .clicked()
+                                            {
+                                                changes.push((
+                                                    "panel_scale".to_string(),
+                                                    c.to_string(),
+                                                ));
+                                            }
+                                        }
+                                    });
+                            });
+                            let mut side_idx: usize =
+                                if eff_panel_side.eq_ignore_ascii_case("left") {
+                                    1
+                                } else if eff_panel_side.eq_ignore_ascii_case("right") {
+                                    2
+                                } else {
+                                    0
+                                };
+                            if widgets::segmented_control(
+                                ui,
+                                &mut side_idx,
+                                &[(0, "Auto"), (1, "Left"), (2, "Right")],
+                                !locked,
+                            ) {
+                                let v = match side_idx {
+                                    1 => "left",
+                                    2 => "right",
+                                    _ => "default",
+                                };
+                                changes.push(("panel_side".to_string(), v.to_string()));
+                            }
+                        });
+                    });
+
+                // Ultrawide Edge-Cleanup Post-FX (vignette, aim_vignette, dark_edges)
+                Frame::new()
+                    .fill(theme::bg_canvas())
+                    .stroke(Stroke::new(1.0, theme::border_subtle()))
+                    .corner_radius(CornerRadius::same(8))
+                    .inner_margin(Margin::symmetric(10, 7))
+                    .show(&mut cols[1], |ui| {
+                        ui.set_min_width(ui.available_width());
+                        ui.spacing_mut().item_spacing.y = 5.0;
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(
+                                RichText::new("Ultrawide Edge-Cleanup Post-FX")
+                                    .font(theme::font_semibold(11.5))
+                                    .color(theme::text_primary()),
+                            );
+                            widgets::pill_badge(ui, "Removes Corner Darkening", BadgeTone::Teal);
+                        });
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                            for &(key, short_lbl, cur_val) in &[
+                                ("vignette", "Vignette", eff_vignette.as_str()),
+                                ("aim_vignette", "Aim Vignette", eff_aim_vig.as_str()),
+                                ("dark_edges", "Dark Edges", eff_dark_edges.as_str()),
+                            ] {
+                                let is_off = cur_val.eq_ignore_ascii_case("off");
+                                let is_on = cur_val.eq_ignore_ascii_case("on");
+                                let state_lbl = if is_off {
+                                    format!("{short_lbl}: Off")
+                                } else if is_on {
+                                    format!("{short_lbl}: On")
+                                } else {
+                                    format!("{short_lbl}: Default")
+                                };
+                                let btn = egui::Button::new(
+                                    RichText::new(state_lbl)
+                                        .font(theme::font_semibold(11.0))
+                                        .color(if is_off {
+                                            theme::accent_teal()
+                                        } else {
+                                            theme::text_secondary()
+                                        }),
+                                )
+                                .fill(if is_off {
+                                    BadgeTone::Teal.fill()
+                                } else {
+                                    theme::bg_surface_2()
+                                })
+                                .stroke(Stroke::new(
+                                    1.0,
+                                    if is_off {
+                                        BadgeTone::Teal.border()
+                                    } else {
+                                        theme::border_subtle()
+                                    },
+                                ))
+                                .corner_radius(CornerRadius::same(6));
+                                if ui
+                                    .add_enabled(!locked, btn)
+                                    .on_hover_text(format!(
+                                        "Click to toggle {key} (Default -> Off -> On)"
+                                    ))
+                                    .clicked()
+                                {
+                                    let next = if is_off {
+                                        "default"
+                                    } else {
+                                        "off"
+                                    };
+                                    changes.push((key.to_string(), next.to_string()));
+                                }
+                            }
+                        });
+                    });
+            });
+        });
+
+        for (k, v) in changes {
+            self.set_setting_draft(&k, v, state);
+        }
     }
 
     fn render_engine_quality_tab(&mut self, ui: &mut Ui, state: &mut SharedAppState) {
@@ -2984,8 +4367,9 @@ impl GraphicsView {
         let tier = state.console_tier;
         let mut pending_change: Option<(String, String)> = None;
 
-        for chunk in items.chunks(2) {
-            ui.columns(2, |cols| {
+        let col_count = crate::native_ui::responsive_grid_columns(ui.available_width());
+        for chunk in items.chunks(col_count) {
+            ui.columns(col_count, |cols| {
                 for (col, s) in cols.iter_mut().zip(chunk.iter()) {
                     let eff = self.effective_value(&s.key);
                     let dirty = self.is_key_dirty(&s.key);
@@ -3466,8 +4850,9 @@ impl GraphicsView {
                     });
                 });
                 ui.add_space(6.0);
-                for chunk in items.chunks(2) {
-                    ui.columns(2, |cols| {
+                let env_cols = crate::native_ui::responsive_grid_columns(ui.available_width());
+                for chunk in items.chunks(env_cols) {
+                    ui.columns(env_cols, |cols| {
                         for (col, it) in cols.iter_mut().zip(chunk.iter()) {
                             if let Some(ch) = self.render_env_card(
                                 col,
@@ -3513,8 +4898,9 @@ impl GraphicsView {
                     });
                 });
                 ui.add_space(6.0);
-                for chunk in guards.chunks(2) {
-                    ui.columns(2, |cols| {
+                let guard_cols = crate::native_ui::responsive_grid_columns(ui.available_width());
+                for chunk in guards.chunks(guard_cols) {
+                    ui.columns(guard_cols, |cols| {
                         for (col, &(var, lbl, about, base)) in cols.iter_mut().zip(chunk.iter()) {
                             if let Some(ch) = self.render_env_card(
                                 col,
@@ -3728,7 +5114,7 @@ impl GraphicsView {
                 PendingConfirm::ResetDefaults => (
                     format!("Reset {} Graphics to Defaults", state.console_tier.display_name()),
                     format!(
-                        "Reset all 126 graphics keys in {} back to engine defaults? An automatic backup is created first. DualSense keys and unknown/idle keys are preserved.",
+                        "Reset all 131 graphics keys in {} back to engine defaults? An automatic backup is created first. DualSense keys and unknown/idle keys are preserved.",
                         self.disk.settings_ini_path
                     ),
                     "Reset to Defaults",
@@ -3864,6 +5250,11 @@ impl LauncherView for GraphicsView {
             }
         }
         if let Some(ref ss) = state.screenshot_state {
+            if ss.eq_ignore_ascii_case("ultrawide") {
+                self.scroll_to_ultrawide = true;
+            } else if ss.eq_ignore_ascii_case("hud") {
+                self.scroll_to_hud = true;
+            }
             if let Some(tab) = GraphicsSubTab::from_str_opt(ss) {
                 self.active_tab = tab;
                 if tab == GraphicsSubTab::Engine {
@@ -4305,7 +5696,7 @@ impl LauncherView for GraphicsView {
                 self.render_context_banners(ui, state);
 
                 if self.loading && !self.schema_loaded {
-                    widgets::loading_spinner_row(ui, "Loading 133 graphics schema entries...");
+                    widgets::loading_spinner_row(ui, "Loading 138 graphics schema entries...");
                     return;
                 }
 
@@ -4417,6 +5808,26 @@ impl LauncherView for GraphicsView {
                                 crate::native_ui::monitor_map::render_monitor_topology_card(
                                     ui, state,
                                 );
+                                ui.add_space(10.0);
+                                let uw_top = ui.cursor().top();
+                                self.render_ultrawide_framing_card(ui, state);
+                                ui.add_space(10.0);
+                                let hud_top = ui.cursor().top();
+                                self.render_hud_safezone_card(ui, state);
+                                let hud_bottom = ui.cursor().top();
+                                if self.scroll_to_hud {
+                                    let target = Rect::from_min_max(
+                                        Pos2::new(ui.min_rect().left(), hud_top),
+                                        Pos2::new(ui.min_rect().right(), hud_bottom.max(hud_top + 10.0)),
+                                    );
+                                    ui.scroll_to_rect(target, Some(egui::Align::TOP));
+                                } else if self.scroll_to_ultrawide {
+                                    let target = Rect::from_min_max(
+                                        Pos2::new(ui.min_rect().left(), uw_top),
+                                        Pos2::new(ui.min_rect().right(), hud_bottom.max(uw_top + 10.0)),
+                                    );
+                                    ui.scroll_to_rect(target, Some(egui::Align::TOP));
+                                }
                                 ui.add_space(10.0);
                             }
                             if tab == GraphicsSubTab::Upscaling {
@@ -4544,7 +5955,7 @@ mod tests {
     #[test]
     fn format_default_option_label_formats_every_schema_key_cleanly() {
         let schema = build_settings_schema();
-        assert_eq!(schema.len(), 133);
+        assert_eq!(schema.len(), 138);
 
         for s in &schema {
             for tier in [ConsoleTier::SeriesX, ConsoleTier::SeriesS] {
@@ -4631,6 +6042,34 @@ mod tests {
         assert_eq!(
             GraphicsSubTab::from_str_opt("monitors"),
             Some(GraphicsSubTab::Display)
+        );
+    }
+
+    #[test]
+    fn aspect_badges_separate_16_10_from_ultrawide_and_classify_new_keys() {
+        // 16:10 MUST NOT be mislabeled as Ultrawide
+        let (cat10, lbl10, _) = GraphicsView::aspect_badge_for_resolution("2560x1600").unwrap();
+        assert_eq!(cat10, AspectCategory::Tall16x10);
+        assert_eq!(lbl10, "16:10");
+        assert!(!cat10.is_ultrawide());
+
+        let (cat21, lbl21, _) = GraphicsView::aspect_badge_for_resolution("3440x1440").unwrap();
+        assert_eq!(cat21, AspectCategory::Ultrawide21x9);
+        assert_eq!(lbl21, "21:9 Ultrawide");
+        assert!(cat21.is_ultrawide());
+
+        let (cat32, lbl32, _) = GraphicsView::aspect_badge_for_resolution("5120x1440").unwrap();
+        assert_eq!(cat32, AspectCategory::SuperUltrawide32x9);
+        assert_eq!(lbl32, "32:9 Super-UW");
+        assert!(cat32.is_ultrawide());
+
+        assert_eq!(
+            GraphicsView::format_resolution_option("1920x1200"),
+            "1920x1200 (16:10)"
+        );
+        assert_eq!(
+            GraphicsView::format_resolution_option("3440x1440"),
+            "3440x1440 (21:9 Ultrawide)"
         );
     }
 }

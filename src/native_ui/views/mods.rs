@@ -200,6 +200,7 @@ struct ModConfigEditorState {
     game_closed_only: bool,
     has_hotkeys: bool,
     fg_compat_warning: Option<String>,
+    ultrawide_conflict_warning: Option<String>,
     allow_live_reload: bool,
     fields: Vec<ConfigFieldSchema>,
     field_drafts: BTreeMap<String, String>,
@@ -404,6 +405,7 @@ impl ModsView {
             game_closed_only,
             has_hotkeys,
             fg_compat_warning: None,
+            ultrawide_conflict_warning: None,
             allow_live_reload: false,
             fields: Vec::new(),
             field_drafts: BTreeMap::new(),
@@ -2655,6 +2657,17 @@ impl ModsView {
                     );
                 }
 
+                if let Some(ref uw_warn) = ed.ultrawide_conflict_warning {
+                    ui.add_space(6.0);
+                    widgets::callout_banner(
+                        ui,
+                        BadgeTone::Gold,
+                        "Built-In Hustler Ultrawide Patch Conflict Notice",
+                        uw_warn,
+                        None,
+                    );
+                }
+
                 if running {
                     ui.add_space(6.0);
                     if ed.hot_reload && !ed.game_closed_only {
@@ -3969,6 +3982,10 @@ impl LauncherView for ModsView {
                                 .unwrap_or(ed.has_hotkeys);
                             ed.fg_compat_warning = val
                                 .get("fg_compat_warning")
+                                .and_then(|v| v.as_str())
+                                .map(|s| s.to_string());
+                            ed.ultrawide_conflict_warning = val
+                                .get("ultrawide_conflict_warning")
                                 .and_then(|v| v.as_str())
                                 .map(|s| s.to_string());
                             ed.original_raw = val

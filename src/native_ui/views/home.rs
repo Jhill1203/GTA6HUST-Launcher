@@ -930,7 +930,7 @@ impl HomeView {
                                 |ui| {
                                     if widgets::accent_button(
                                         ui,
-                                        "All 126 Settings",
+                                        "All 131 Settings",
                                         BadgeTone::Teal,
                                     )
                                     .clicked()

@@ -10,7 +10,7 @@ pub mod widgets;
 
 use crate::core::locks::GameStateSnapshot;
 use crate::core::paths::ConsoleTier;
-use crate::core::prefs::LauncherPrefs;
+use crate::core::prefs::{LauncherPrefs, ULTRAWIDE_LAYOUT_FULL_WIDTH};
 use crate::host::gamepad_nav::{GamepadNavAction, GamepadNavigator};
 use crate::host::key_capture::HwndKeyCapture;
 use crate::host::window::{self, CoverArtLoaded};
@@ -44,6 +44,38 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
+
+/// Maximum centered workspace width (px) in `"compact_centered"` ultrawide layout mode.
+/// Keeps cards, tables, and setting rows comfortably scannable on 21:9 (2560/3440/3840)
+/// and 32:9 (5120) displays while standard 16:9 windows remain 100% edge-to-edge.
+pub const ULTRAWIDE_COMPACT_MAX_WIDTH: f32 = 1600.0;
+
+/// Computes the target workspace width for `CentralPanel` given available width and
+/// `LauncherPrefs::ultrawide_layout_mode` (`"compact_centered"` | `"full_width"`).
+pub fn compute_workspace_width(avail_width: f32, layout_mode: &str) -> f32 {
+    if !avail_width.is_finite() || avail_width <= 0.0 {
+        return 0.0;
+    }
+    if layout_mode.trim().eq_ignore_ascii_case(ULTRAWIDE_LAYOUT_FULL_WIDTH) {
+        avail_width
+    } else {
+        avail_width.min(ULTRAWIDE_COMPACT_MAX_WIDTH)
+    }
+}
+
+/// Responsive card-grid column count for wide / ultrawide launcher viewports:
+/// - `< 1650px`: 2 columns (default 1280x800 / 1080p / 1440p)
+/// - `1650..2300px`: 3 columns (21:9 full-width)
+/// - `>= 2300px`: 4 columns (32:9 full-width)
+pub fn responsive_grid_columns(avail_width: f32) -> usize {
+    if avail_width >= 2300.0 {
+        4
+    } else if avail_width >= 1650.0 {
+        3
+    } else {
+        2
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct ScreenshotJob {
@@ -1092,6 +1124,20 @@ impl LauncherApp {
                         }
                     }
                 }
+                "global:save_layout_prefs" => match &msg.result {
+                    Ok(val) => {
+                        if let Ok(p) = serde_json::from_value::<LauncherPrefs>(val.clone()) {
+                            self.state.prefs = p;
+                        }
+                    }
+                    Err(err) => {
+                        self.state.push_toast(
+                            BadgeTone::Crimson,
+                            "Layout Preference Save Failed",
+                            &err.message,
+                        );
+                    }
+                },
                 _ => {}
             }
 
@@ -2027,6 +2073,31 @@ impl LauncherApp {
             ctx.request_repaint_after(Duration::from_millis(50));
         }
     }
+    fn render_workspace_content(&mut self, ui: &mut egui::Ui) {
+        self.render_global_alerts(ui);
+
+        let preview_a11y_tab = self
+            .state
+            .screenshot_state
+            .as_deref()
+            .is_some_and(|s| s == "accessibility" || s.starts_with("accessibility_"));
+        if preview_a11y_tab {
+            views::accessibility_tab::render_accessibility_tab(ui, &mut self.state);
+            self.state.view_ready_for_screenshot = true;
+        } else {
+            match self.state.active_route {
+                Route::Home => self.home_view.ui(ui, &mut self.state),
+                Route::Runners => self.runners_view.ui(ui, &mut self.state),
+                Route::Graphics => self.graphics_view.ui(ui, &mut self.state),
+                Route::Controls => self.controls_view.ui(ui, &mut self.state),
+                Route::Mods => self.mods_view.ui(ui, &mut self.state),
+                Route::Saves => self.saves_view.ui(ui, &mut self.state),
+                Route::PortWatch => self.portwatch_view.ui(ui, &mut self.state),
+                Route::Diagnostics => self.diagnostics_view.ui(ui, &mut self.state),
+                Route::Settings => self.settings_view.ui(ui, &mut self.state),
+            }
+        }
+    }
 }
 
 impl eframe::App for LauncherApp {
@@ -2057,7 +2128,7 @@ impl eframe::App for LauncherApp {
         // 2. Optional Collapsible Live Console Drawer
         self.render_console_drawer(ui);
 
-        // 3. Main Workspace Canvas
+        // 3. Main Workspace Canvas (with Tier 3 Ultrawide Responsive Max-Width Ergonomics)
         CentralPanel::default()
             .frame(
                 Frame::new()
@@ -2065,28 +2136,21 @@ impl eframe::App for LauncherApp {
                     .inner_margin(Margin::symmetric(18, 16)),
             )
             .show(ui, |ui| {
-                self.render_global_alerts(ui);
-
-                let preview_a11y_tab = self
-                    .state
-                    .screenshot_state
-                    .as_deref()
-                    .is_some_and(|s| s == "accessibility" || s.starts_with("accessibility_"));
-                if preview_a11y_tab {
-                    views::accessibility_tab::render_accessibility_tab(ui, &mut self.state);
-                    self.state.view_ready_for_screenshot = true;
+                let full_rect = ui.max_rect();
+                let avail_w = full_rect.width();
+                let target_w =
+                    compute_workspace_width(avail_w, &self.state.prefs.ultrawide_layout_mode);
+                if avail_w > target_w + 1.0 {
+                    let side = ((avail_w - target_w) * 0.5).max(0.0);
+                    let centered = Rect::from_min_max(
+                        Pos2::new(full_rect.left() + side, full_rect.top()),
+                        Pos2::new(full_rect.right() - side, full_rect.bottom()),
+                    );
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(centered), |ui| {
+                        self.render_workspace_content(ui);
+                    });
                 } else {
-                    match self.state.active_route {
-                        Route::Home => self.home_view.ui(ui, &mut self.state),
-                        Route::Runners => self.runners_view.ui(ui, &mut self.state),
-                        Route::Graphics => self.graphics_view.ui(ui, &mut self.state),
-                        Route::Controls => self.controls_view.ui(ui, &mut self.state),
-                        Route::Mods => self.mods_view.ui(ui, &mut self.state),
-                        Route::Saves => self.saves_view.ui(ui, &mut self.state),
-                        Route::PortWatch => self.portwatch_view.ui(ui, &mut self.state),
-                        Route::Diagnostics => self.diagnostics_view.ui(ui, &mut self.state),
-                        Route::Settings => self.settings_view.ui(ui, &mut self.state),
-                    }
+                    self.render_workspace_content(ui);
                 }
             });
 
@@ -2151,5 +2215,50 @@ impl eframe::App for LauncherApp {
         self.state.app_ctx.locks.stop();
         self.state.app_ctx.portwatch_scheduler.stop_and_join();
         self.key_capture = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::prefs::{ULTRAWIDE_LAYOUT_COMPACT_CENTERED, ULTRAWIDE_LAYOUT_FULL_WIDTH};
+
+    #[test]
+    fn ultrawide_workspace_width_clamps_in_compact_and_expands_in_full_width() {
+        assert_eq!(
+            compute_workspace_width(1020.0, ULTRAWIDE_LAYOUT_COMPACT_CENTERED),
+            1020.0
+        );
+        assert_eq!(
+            compute_workspace_width(1600.0, ULTRAWIDE_LAYOUT_COMPACT_CENTERED),
+            1600.0
+        );
+        assert_eq!(
+            compute_workspace_width(3180.0, ULTRAWIDE_LAYOUT_COMPACT_CENTERED),
+            ULTRAWIDE_COMPACT_MAX_WIDTH
+        );
+        assert_eq!(
+            compute_workspace_width(4860.0, ULTRAWIDE_LAYOUT_COMPACT_CENTERED),
+            ULTRAWIDE_COMPACT_MAX_WIDTH
+        );
+        assert_eq!(
+            compute_workspace_width(3180.0, ULTRAWIDE_LAYOUT_FULL_WIDTH),
+            3180.0
+        );
+        assert_eq!(
+            compute_workspace_width(4860.0, ULTRAWIDE_LAYOUT_FULL_WIDTH),
+            4860.0
+        );
+        assert_eq!(compute_workspace_width(-10.0, ULTRAWIDE_LAYOUT_COMPACT_CENTERED), 0.0);
+    }
+
+    #[test]
+    fn responsive_grid_columns_scales_for_21_9_and_32_9_viewports() {
+        assert_eq!(responsive_grid_columns(1020.0), 2);
+        assert_eq!(responsive_grid_columns(1600.0), 2);
+        assert_eq!(responsive_grid_columns(1650.0), 3);
+        assert_eq!(responsive_grid_columns(2299.0), 3);
+        assert_eq!(responsive_grid_columns(2300.0), 4);
+        assert_eq!(responsive_grid_columns(4800.0), 4);
     }
 }
