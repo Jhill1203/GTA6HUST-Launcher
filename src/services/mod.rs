@@ -4,6 +4,7 @@ pub mod launcher;
 pub mod logs;
 pub mod mods;
 pub mod monitors;
+pub mod portwatch;
 pub mod runners;
 pub mod saves;
 pub mod shaders;

@@ -13,6 +13,51 @@ fn default_true() -> bool {
     true
 }
 
+pub const PORTWATCH_INTERVALS: &[&str] = &["manual", "1h", "6h", "12h", "daily", "weekly"];
+
+pub fn default_portwatch_interval() -> String {
+    "daily".to_string()
+}
+
+/// Validates and canonicalizes a PortWatch auto-refresh cadence string.
+pub fn normalize_portwatch_interval(raw: &str) -> Option<&'static str> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "manual" | "off" | "never" => Some("manual"),
+        "1h" | "hourly" | "1hour" => Some("1h"),
+        "6h" | "6hours" => Some("6h"),
+        "12h" | "12hours" => Some("12h"),
+        "daily" | "24h" | "1d" => Some("daily"),
+        "weekly" | "7d" | "168h" => Some("weekly"),
+        _ => None,
+    }
+}
+
+/// Returns the polling interval for a PortWatch cadence, or `None` when `"manual"`.
+pub fn portwatch_interval_duration(interval: &str) -> Option<std::time::Duration> {
+    use std::time::Duration;
+    match normalize_portwatch_interval(interval).unwrap_or("daily") {
+        "manual" => None,
+        "1h" => Some(Duration::from_secs(60 * 60)),
+        "6h" => Some(Duration::from_secs(6 * 60 * 60)),
+        "12h" => Some(Duration::from_secs(12 * 60 * 60)),
+        "daily" => Some(Duration::from_secs(24 * 60 * 60)),
+        "weekly" => Some(Duration::from_secs(7 * 24 * 60 * 60)),
+        _ => Some(Duration::from_secs(24 * 60 * 60)),
+    }
+}
+
+pub fn portwatch_interval_label(interval: &str) -> &'static str {
+    match normalize_portwatch_interval(interval).unwrap_or("daily") {
+        "manual" => "Manual Only",
+        "1h" => "Every 1 Hour",
+        "6h" => "Every 6 Hours",
+        "12h" => "Every 12 Hours",
+        "daily" => "Daily",
+        "weekly" => "Weekly",
+        _ => "Daily",
+    }
+}
+
 /// Store/DLC entitlement toggles controlling `LARP_OWNED` on launch (`PLAY.cmd:213`).
 /// Defaults match `PLAY.cmd` parity verbatim (`9PN4LLBR8RCH,9PLVSSH8849X`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -129,6 +174,14 @@ pub struct LauncherPrefs {
     /// Custom active saves folder for Series S (linked via NTFS junction from `data-series-s\7952987A\saves`).
     #[serde(default)]
     pub custom_saves_dir_s: Option<String>,
+    /// Explicit ON / OFF switch for PortWatch VI live feed tracking (default `true`).
+    /// When `false`, ZERO background PortWatch HTTP requests are made.
+    #[serde(default = "default_true")]
+    pub portwatch_enabled: bool,
+    /// Auto-refresh cadence for PortWatch VI while launcher is open (`"manual"`, `"1h"`,
+    /// `"6h"`, `"12h"`, `"daily"` [default], `"weekly"`).
+    #[serde(default = "default_portwatch_interval")]
+    pub portwatch_update_interval: String,
     /// UI preferences (last view, console drawer height, expert mode toggle, etc.).
     #[serde(default = "default_ui_prefs")]
     pub ui: Value,
@@ -156,6 +209,8 @@ impl Default for LauncherPrefs {
             save_backup_dir: None,
             custom_saves_dir_x: None,
             custom_saves_dir_s: None,
+            portwatch_enabled: true,
+            portwatch_update_interval: default_portwatch_interval(),
             ui: default_ui_prefs(),
         }
     }

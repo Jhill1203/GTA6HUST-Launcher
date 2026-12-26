@@ -5,6 +5,7 @@ use crate::core::paths::{ConsoleTier, LauncherPaths};
 use crate::core::prefs;
 use crate::ipc::protocol::{ApiError, ApiResult, EventEmitter};
 use crate::services;
+use crate::services::portwatch::scheduler::PortWatchScheduler;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -21,6 +22,7 @@ pub struct AppContext {
     pub hwnd_raw: Arc<AtomicIsize>,
     pub dev_ui: bool,
     pub crash_recovery_note: Arc<std::sync::Mutex<Option<String>>>,
+    pub portwatch_scheduler: Arc<PortWatchScheduler>,
 }
 
 impl AppContext {
@@ -36,6 +38,7 @@ impl AppContext {
             hwnd_raw: Arc::new(AtomicIsize::new(0)),
             dev_ui,
             crash_recovery_note: Arc::new(std::sync::Mutex::new(None)),
+            portwatch_scheduler: Arc::new(PortWatchScheduler::new()),
         }
     }
 
@@ -62,6 +65,7 @@ pub fn dispatch(cmd: &str, params: Value, ctx: &AppContext) -> ApiResult<Value> 
         "mods" => services::mods::handle(op, params, ctx),
         "logs" => services::logs::handle(op, params, ctx),
         "monitors" => services::monitors::handle(op, params, ctx),
+        "portwatch" => services::portwatch::handle(op, params, ctx),
         "runners" => services::runners::handle(op, params, ctx),
         "saves" => services::saves::handle(op, params, ctx),
         _ => Err(ApiError::not_found(format!("Unknown IPC namespace: {ns}"))),
@@ -359,7 +363,7 @@ mod tests {
         assert!(ctx.dirty.load(Ordering::Relaxed));
 
         // Ensure router reaches every Wave 2B stub namespace without panicking
-        for ns in ["launch", "shaders", "graphics", "controls", "mods", "logs", "monitors", "runners", "saves"] {
+        for ns in ["launch", "shaders", "graphics", "controls", "mods", "logs", "monitors", "portwatch", "runners", "saves"] {
             let err = dispatch(&format!("{ns}:__ping_stub__"), json!({}), &ctx).unwrap_err();
             assert_eq!(err.code, crate::ipc::protocol::ErrorCode::NotFound);
         }
