@@ -1,0 +1,7 @@
+/target/
+/dist/
+*.exe
+*.msi
+*.wixpdb
+*.wixobj
+*.cab

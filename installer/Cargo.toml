@@ -1,0 +1,63 @@
+[package]
+name = "gta6hust-launcher-installer"
+version = "1.2.0"
+edition = "2024"
+description = "Per-User Pure-Native Windows Setup & Uninstaller for GTA6HUST Launcher"
+license = "LicenseRef-MITNC-1.0"
+build = "build.rs"
+
+[[bin]]
+name = "GTA6HUST-Launcher-Setup"
+path = "src/main.rs"
+
+[dependencies]
+# Pure-Native Vice-Noir GPU Wizard UI (ZERO WebView2 / Chromium / Electron)
+eframe = { version = "0.38", default-features = false, features = [
+    "glow",
+    "default_fonts",
+    "accesskit",
+    "clipboard",
+] }
+egui = { version = "0.38", default-features = false }
+image = { version = "0.25", default-features = false, features = ["png"] }
+raw-window-handle = "0.6"
+rfd = "0.18"
+
+# Payload decompression, SHA-256 verification, and install manifest
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+sha2 = "0.11"
+hex = "0.4"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Console",
+    "Win32_System_Registry",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+windows-core = "0.62"
+
+[build-dependencies]
+winresource = "0.1"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+sha2 = "0.11"
+hex = "0.4"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+opt-level = "s"
+panic = "abort"
