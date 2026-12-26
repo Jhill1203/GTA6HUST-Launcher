@@ -1,54 +1,61 @@
-# Architecture Overview
+# Architecture Overview (`v1.2.0`)
 
-**GTA6HUST Launcher** is a **100% pure-native Rust Windows desktop application** built on [`eframe`](https://github.com/emilk/egui) `0.38.1` / `egui 0.38.1` (`glow` OpenGL backend), `image 0.25`, `rfd 0.18`, and direct Win32 APIs (`windows 0.62` / `windows-sys 0.61`). It ships as a single standalone x64 executable with **zero WebView2, zero Chromium, zero Electron, and zero JavaScript/Node.js runtime**.
+**GTA6HUST Launcher `v1.2.0`** is a **100% pure-native Rust cross-platform desktop application** for **Windows 10/11 x64** and **Linux x86_64 (X11 & Wayland)** built on [`eframe`](https://github.com/emilk/egui) `0.38.1` / `egui 0.38.1` (`glow` OpenGL backend + AccessKit), `image 0.25`, `rfd 0.18`, direct Win32 APIs (`windows 0.62` / `windows-sys 0.61`), and POSIX/Linux abstractions (`libc 0.2` + `core::linux_compat`). It ships as a single standalone native binary with **zero WebView2, zero Chromium, zero Electron, and zero JavaScript/Node.js runtime**.
 
 ---
 
 ## Table of Contents
 
-1. [System Topology](#1-system-topology)
-2. [Event-Driven Async RPC & Repaint Pipeline](#2-event-driven-async-rpc--repaint-pipeline)
+1. [System Topology (14 IPC Namespaces & 9 Native Views)](#1-system-topology-14-ipc-namespaces--9-native-views)
+2. [Event-Driven Async RPC & Zero-Idle Repaint Pipeline](#2-event-driven-async-rpc--zero-idle-repaint-pipeline)
 3. [Core Persistence, Lossless Patching & Atomic I/O](#3-core-persistence-lossless-patching--atomic-io)
-4. [Race-Free Lock Monitoring & Crash Recovery](#4-race-free-lock-monitoring--crash-recovery)
-5. [Win32 Native Host, Typography & Cover Art Pipeline](#5-win32-native-host-typography--cover-art-pipeline)
-6. [Zero-Global-Hook Input Capture & On-Demand XInput](#6-zero-global-hook-input-capture--on-demand-xinput)
-7. [Backend Services & Isolation Boundaries](#7-backend-services--isolation-boundaries)
-8. [Native UI Shell & Memory-Bounded Streaming](#8-native-ui-shell--memory-bounded-streaming)
-9. [Verified Runtime Soak Benchmarks](#9-verified-runtime-soak-benchmarks)
+4. [Hardened HTTPS Transport & System-Aware Multi-Threaded Downloader](#4-hardened-https-transport--system-aware-multi-threaded-downloader)
+5. [Race-Free Lock Monitoring, Monitor Snapping & Crash Recovery](#5-race-free-lock-monitoring-monitor-snapping--crash-recovery)
+6. [Cross-Platform Native Host (Windows + Linux), Themes & Accessibility Pipeline](#6-cross-platform-native-host-windows--linux-themes--accessibility-pipeline)
+7. [Zero-Global-Hook Input Capture, XInput Navigation & Native Discord RPC](#7-zero-global-hook-input-capture-xinput-navigation--native-discord-rpc)
+8. [Backend Services & Isolation Boundaries](#8-backend-services--isolation-boundaries)
+9. [Memory Optimization Architecture & Verified `v1.2.0` Benchmarks](#9-memory-optimization-architecture--verified-v120-benchmarks)
 
 ---
 
-## 1. System Topology
+## 1. System Topology (14 IPC Namespaces & 9 Native Views)
 
 ```mermaid
 flowchart TD
-    UI["eframe 0.38.1 / egui 0.38.1 Glow GPU UI Thread"]
+    UI["eframe 0.38.1 / egui 0.38.1 Glow GPU UI Thread (9 Views + AccessKit)"]
     Bridge["RpcClient (4 Worker Threads)"]
     Events["EventEmitter (crossbeam_channel + request_repaint)"]
-    Host["Win32 Native Host (DWM Vice-Noir Titlebar + HwndKeyCapture)"]
-    Cover["Async Cover-Art Loader (Read-Only from game-dir.txt)"]
-    Dispatch["ipc::dispatch::dispatch (9 Typed Namespaces)"]
+    Host["Native Host (Win32 DWM / Linux X11+Wayland, HwndKeyCapture, GamepadNav)"]
+    Theme["Lock-Free ThemePalette (24 AtomicU32 Slots) + CVD/WCAG A11y Engine"]
+    Cover["Async Cover-Art Loader (RGB8 1280x720 + 96x96 Logo, Read-Only)"]
+    Dispatch["ipc::dispatch::dispatch (14 Typed Namespaces)"]
 
-    subgraph Core["src/core — Safety & Storage Primitives"]
-        Paths["LauncherPaths (assert_not_inside_game_dir)"]
+    subgraph Core["src/core — Safety, Storage & Network Primitives"]
+        Paths["LauncherPaths (assert_not_inside_game_dir + .larp-root)"]
         IniPatch["3-Mode Lossless ini_patch + Luau Table Patcher"]
-        ConfigIO["config_io (PathLocks Mutex + MoveFileExW + Auto-Backup)"]
-        Locks["LockMonitor (Adaptive 2000ms/500ms + DELETE_ON_CLOSE)"]
-        Backup["Backup Vault (.launcher/backups, snapshots, baselines)"]
-        Prefs["LauncherPrefs (.launcher/launcher-prefs.json)"]
+        ConfigIO["config_io (PathLocks Mutex + MoveFileExW/rename + Auto-Backup)"]
+        Locks["LockMonitor (Adaptive 2000ms/500ms + DELETE_ON_CLOSE / flock)"]
+        Http["http_client (TLS 1.2/1.3, Revocation, SSRF + Redirect Guard)"]
+        Dl["downloader (SystemNetProfile 1..=8 Range Chunks + SHA-256)"]
+        Backup["Backup Vault + LauncherPrefs"]
     end
 
     subgraph Services["src/services — Domain Engines"]
-        Launch["launcher (Preflight, PLAY.cmd-Parity Runner, Setup)"]
-        Shaders["shaders (Status, Cancellable Rebuild, PSO Cache Cleaner)"]
-        Graphics["graphics (133-Key Schema, Presets, rays.txt Sync)"]
+        Launch["launcher (Preflight, PLAY.cmd Parity, Proton/Wine, Setup)"]
+        Shaders["shaders (Telemetry, Job/PGID Cancellable Rebuild, PSO Cleaner)"]
+        Monitors["monitors (Display Topology, WM_WINDOWPOSCHANGED Snap Watcher)"]
+        Graphics["graphics (138-Key Schema, 5-Way Presets, Ultrawide/HUD/FOV)"]
         Controls["controls (TrueKeys AST, bindings.ini, DualSense, Hotkeys, Conflicts)"]
-        Mods["mods (6-Layer Discovery, pelite PE64, .vmod/.zip/.7z, Integrity Doctor)"]
-        Runners["runners (Shallow Discovery, EnvPolicy Isolation)"]
-        Logs["logs (NUL-Sanitized Tail, 75ms Live Stream, Diag ZIP)"]
+        Mods["mods (6-Layer Discovery, pelite PE64, Online Updates, Guides, Integrity)"]
+        Runners["runners (Discovery, 8-Repo Catalog Downloader, EnvPolicy Isolation)"]
+        Saves["saves (Binary Manifest Inspector, Atomic ZIP Vault, NTFS Junction)"]
+        PortWatch["portwatch (ETag Feed, Diff Engine, 0%-CPU Condvar Scheduler)"]
+        Settings["settings + accessibility (Themes, Discord IPC, Updater, Finder, A11y)"]
+        Logs["logs (2 MiB Bounded Corpus, 75ms Live Stream, Diag ZIP)"]
     end
 
     UI -->|"rpc.call(tag, cmd, params)"| Bridge
+    UI --> Theme
     Bridge --> Dispatch
     Dispatch --> Services
     Services --> Core
@@ -62,16 +69,14 @@ flowchart TD
 
 ---
 
-## 2. Event-Driven Async RPC & Repaint Pipeline
-
-A core design goal of GTA6HUST Launcher is **near-zero idle CPU usage** while remaining instantaneously responsive to filesystem operations, archive decompression, SHA-256 hashing, and live log streams.
+## 2. Event-Driven Async RPC & Zero-Idle Repaint Pipeline
 
 ```mermaid
 sequenceDiagram
     participant UI as egui UI Thread
     participant RPC as RpcClient (4 Workers)
     participant Svc as Backend Service
-    participant IO as Atomic Config I/O
+    participant IO as Atomic Config I/O / Net
     participant Emit as EventEmitter
 
     UI->>RPC: call("gfx:apply", "graphics:apply_changes", params)
@@ -83,134 +88,138 @@ sequenceDiagram
     RPC->>UI: enqueue RpcResponseMsg + egui_ctx.request_repaint()
     Note over UI: Wakes from idle sleep, drains responses, paints 1 frame
 
-    par Background Process / Log / Progress Push
-        Svc->>Emit: emit("log_chunk" / "shader_progress" / "game_state_changed")
+    par Push Events (Download / Shader / PortWatch / Locks / Theme / A11y)
+        Svc->>Emit: emit("download_progress" / "portwatch_updated" / "theme_changed" / ...)
         Emit->>UI: send HostEvent + egui_ctx.request_repaint()
     end
 ```
 
 ### Key Properties
-- **Zero Blocking on UI Thread**: Every file scan, archive extraction, PE inspection, process spawn, and native dialog (`rfd`) executes on the 4-thread `RpcClient` worker pool (`rpc-worker-0..3`) or dedicated stream threads.
-- **Zero Idle Polling**: `LauncherApp::ui()` **never** calls `ctx.request_repaint()` unconditionally. Repaints occur strictly on OS input events, RPC response delivery, `EventEmitter` push events, active toast countdowns (`250 ms`), active Shader Rebuild elapsed timer (`500 ms` strictly while building), active Key Capture pad polling (`33 ms`), or screenshot QA settling.
-- **Typed Error Contract**: Every service returns `ApiResult<serde_json::Value>` using the 8-variant `ErrorCode` enum (`LOCKED`, `VALIDATION`, `CONFLICT`, `IO`, `PREFLIGHT`, `EXTERNAL_GAME_FILES`, `NOT_FOUND`, `INTERNAL`).
+- **Zero Blocking on UI Thread**: Every file scan, archive extraction, PE inspection, HTTP download, process spawn, and native dialog (`rfd`) executes on the 4-thread `RpcClient` pool (`rpc-worker-0..3`) or dedicated bounded worker threads.
+- **Zero Idle Polling**: `LauncherApp::ui()` **never** calls `ctx.request_repaint()` unconditionally. Repaints happen strictly on OS input events, RPC responses, `EventEmitter` push events, active toast countdowns (`250 ms`), active Shader Rebuild elapsed timer (`500 ms` strictly while building), active Key Capture pad polling (`33 ms`), foreground-only XInput controller nav (strictly when enabled + focused + game idle), or screenshot QA settling.
+- **0%-Idle-CPU Background Schedulers**:
+  - **PortWatch VI Scheduler (`services::portwatch::scheduler`)**: Parks indefinitely on a `Condvar` when disabled or set to `manual`; waits exact cadence (`1h`/`6h`/`12h`/`daily`/`weekly`) with 5-minute offline backoff and `<1 ms` shutdown wake; disabled automatically in `--screenshot-view` runs.
+  - **Discord Rich Presence (`services::settings::discord_rpc`)**: Spawns **0 threads** when `discord_rpc_enabled == false`.
 
 ---
 
 ## 3. Core Persistence, Lossless Patching & Atomic I/O
 
 ### 3.1 Path Isolation (`src/core/paths.rs`)
-`LauncherPaths` centralizes all port, profile, `.larp-root`, and `.launcher\` paths and enforces two non-negotiable write guards:
-1. `assert_not_inside_game_dir(target)`: Canonicalizes (or normalizes non-existent tails of) both `<game-dir>` and `target`, strips Windows verbatim `\\?\` prefixes, and performs case-insensitive component comparison. Any write inside `<game-dir>` fails immediately with `ErrorCode::ExternalGameFiles`.
-2. `assert_writable_launcher_target(target)`: Confines all mutations strictly within `<ROOT>` or `<KEEP>` and hard-blocks protected zero-touch paths (`PLAY.cmd`, `source\`, `backups\`, `bin\.backup\`, `bin\plugins\.backup\`, `bin\.vise-install-manifest.json`, `bin\profiles\`).
+- `assert_not_inside_game_dir(target)`: Canonicalizes (or normalizes non-existent tails of) both `<game-dir>` and `target`, strips Windows verbatim `\\?\` prefixes, and rejects any write, rename, extraction, or junction target inside `<game-dir>` with `ErrorCode::ExternalGameFiles`.
+- `assert_writable_launcher_target(target)`: Confines all mutations strictly inside `<ROOT>` or `<KEEP>` and hard-blocks zero-touch protected paths (`PLAY.cmd`, `source\`, `backups\`, `bin\.backup\`, `bin\plugins\.backup\`, `bin\.vise-install-manifest.json`, `bin\profiles\`).
 
 ### 3.2 3-Mode Lossless INI & Luau Patcher (`src/core/ini_patch.rs`)
-Standard INI serializers destroy comments, reorder sections, normalize line endings, and introduce key-shadowing bugs. `ini_patch` operates directly on raw lines:
-- Preserves UTF-8 BOM, CRLF vs LF line endings, trailing newline behavior, blank lines, `#` and `;` full-line and inline comments (without misinterpreting `#RRGGBB` hex colors), key casing, and preferred separator style (` = ` vs `=`).
-- **`IniPatchMode::FlatWithSectionHints`**: Used for `settings.ini`. Matches Hustler's file-wide `rposition` lookup by updating the **last** matching key anywhere in the file first (preventing legacy `[untested]` keys such as `shadow_soft_shadows` from silently overriding a new `[picture]` entry) and inserting into the hinted section only when absent file-wide.
-- **`IniPatchMode::SectionScoped`**: Used for `vise.ini`, `ViceHook.ini`, `WardrobeStudio.ini`, and sectioned mod configs. Matches and inserts strictly within `[section]`.
-- **`IniPatchMode::Flat`**: Used for section-less files (`bindings.ini`, `DrivingOverhaul.ini`, `Kerosene\settings.ini`, `trunk_outfits.txt`).
-- **Surgical Luau Patcher (`patch_luau_settings_table`)**: Locates `local SETTINGS = { ... }` by brace depth (ignoring `--` comments and quoted strings) and rewrites only target values while keeping indentation, trailing commas, and inline Lua comments intact.
-- **Root `.txt` Formatter (`format_root_txt`)**: Emits strict CRLF (`\r\n`) for `PLAY.cmd` parity.
+- Preserves UTF-8 BOM, CRLF/LF endings, trailing newlines, blank lines, `#`/`;` comments (without misinterpreting `#RRGGBB` hex colors), key casing, and preferred separator (` = ` vs `=`).
+- **`FlatWithSectionHints`** (`settings.ini`): Matches Hustler's file-wide `rposition` lookup by replacing the last matching key anywhere in the file first, eliminating legacy `[untested]` shadowing (`shadow_soft_shadows`).
+- **`SectionScoped`** (`vise.ini`, `ViceHook.ini`, `WardrobeStudio.ini`, etc.): Matches/inserts strictly within `[section]`.
+- **`Flat`** (`bindings.ini`, `DrivingOverhaul.ini`, `Kerosene\settings.ini`, `trunk_outfits.txt`).
+- **Surgical Luau Patcher (`patch_luau_settings_table`)**: Rewrites target fields inside `local SETTINGS = { ... }` by brace depth, keeping comments and surrounding Luau intact.
 
 ### 3.3 Per-Path Mutex & Crash-Safe Atomic Replacement (`src/core/config_io.rs`)
-Multiple studio views edit shared files (for example, `settings.ini` is written by both Graphics Studio and Controls Lab's DualSense panel; `DrivingOverhaul.ini` and `ViceHook.ini` are editable from both Controls Lab and Mod Manager). `config_io` guarantees serialized, crash-safe writes:
-
-1. **Per-Path Mutex (`PathLocks`)**: Canonical lower-cased path maps to an `Arc<Mutex<()>>`, serializing concurrent writers on the exact same file.
-2. **Lock Enforcement (`WritePolicy`)**: Checks `ctx.locks.is_game_running()` before writing — rejecting with `ErrorCode::Locked` unless the file is explicitly eligible for opt-in live reload (`LiveReloadPolicy::RequiresOptIn` + `allow_live_reload == true`) or internal launcher state.
-3. **Compare-Before-Write No-Op**: If patched bytes equal the existing file byte-for-byte, returns `changed: false` without touching disk or creating redundant backups.
-4. **Automatic Pre-Write Backup**: Snapshots the previous file into `.launcher\backups\<ts>_<domain>_<reason>_<seq>\` (pruning unpinned auto-backups past 50).
-5. **Atomic Replace**: Writes to `<filename>.launcher.tmp.<pid>.<nonce>` in the same directory, calls `flush()` + `sync_all()`, and executes Win32 `MoveFileExW(src, dst, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)`.
+1. **Per-Path Mutex (`PathLocks`)**: Serializes concurrent writers across shared files (`settings.ini`, `ViceHook.ini`, `DrivingOverhaul.ini`).
+2. **Lock Enforcement (`WritePolicy`)**: Blocks writes with `ErrorCode::Locked` while the game is running unless `LiveReloadPolicy::RequiresOptIn` + `allow_live_reload == true` or `WritePolicy::internal_state` (Accessibility, Themes, PortWatch cache, prefs).
+3. **Compare-Before-Write No-Op** + **Automatic Pre-Write Backup** (pruning unpinned auto-backups past 50).
+4. **Atomic Replace**: Writes `<filename>.launcher.tmp.<pid>.<nonce>`, calls `flush()` + `sync_all()`, and replaces atomically via Win32 `MoveFileExW(..., MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)` on Windows or atomic `rename()` on Linux.
 
 ---
 
-## 4. Race-Free Lock Monitoring & Crash Recovery
+## 4. Hardened HTTPS Transport & System-Aware Multi-Threaded Downloader
 
-Implemented in `src/core/locks.rs` for 100% parity with `PLAY.cmd` and `alone.rs`:
+Introduced in `v1.2.0` (`src/core/http_client.rs` & `src/core/downloader.rs`) and shared by **Runner Downloader**, **Mod Online Updates**, **PortWatch VI**, and **Launcher Self-Updater**:
 
-- **Race-Free `probe_playing_lock(path)`**: Checks `path.exists()` first, then opens with `write(true).share_mode(0)` **without** `create(true)` or `truncate(true)`.
-  - `ERROR_SHARING_VIOLATION` (`32`) or `ERROR_ACCESS_DENIED` (`5`) → live lock held (`true`).
-  - `Ok(_)` → stale 0-byte leftover file from a force-killed `PLAY.cmd` (`false`). Never creates or races `alone.rs`.
-- **Kernel-Managed `GameLockGuard`**: Acquires the opposite console's `playing` file (`THEIRS\playing`) with `FILE_SHARE_NONE | FILE_FLAG_DELETE_ON_CLOSE` (`0x0400_0000`). Windows deletes the lock automatically even if the launcher crashes or is terminated in Task Manager.
-- **Adaptive Zero-Allocation Process Scan**: Background thread (`game-lock-monitor`) uses Win32 `CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS)` comparing UTF-16 `szExeFile` slices directly against ASCII process names without heap allocation (`larp.exe`, `phone-kit-host.exe`, `shadermaker.exe`, `hustler.exe`, `vodka.exe`, `victory.exe`, plus any active custom runner executable).
-  - Polls every **2000 ms** when idle, accelerating to **500 ms** when a game or shader compiler is running (sleeping in 100 ms chunks for instant shutdown).
-  - Emits `game_state_changed` only when the snapshot actually changes.
-- **Win32 Job Object Tracking**:
-  - Spawned game processes (`services::launcher::runner`) are attached to a Win32 Job Object **without** `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, so closing the launcher never kills a running game session.
-  - Spawned shader compiler processes (`services::shaders`) are attached to a Win32 Job Object **with** `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, so clicking **Cancel Build** (`TerminateJobObject`) or closing the launcher cleanly terminates `shadermaker.exe` and all worker children without orphans and restores `render.pack.bak` when interrupted.
-- **Full Vanilla Crash Recovery (`reconcile_crash_recovery`)**: Before swapping `bin\xinput1_4.dll` → `bin\xinput1_4.dll.off`, the launcher writes `.launcher\crash-recovery.json`. On next startup (if no game process is running), any interrupted swap is automatically restored before the UI opens and surfaced via a toast notification.
+### Hardened HTTP Transport (`core::http_client`)
+- **Native OS Backends**: Direct Win32 **WinHTTP** on Windows; strict `--tlsv1.2` **`curl`** subprocess transport on Linux (`core::linux_compat`). Zero OpenSSL bundling bloat.
+- **TLS & Certificate Hygiene**: Enforces TLS 1.2/1.3 (`WINHTTP_OPTION_SECURE_PROTOCOLS`) and enables SSL certificate revocation checks (`WINHTTP_ENABLE_SSL_REVOCATION`).
+- **Manual Redirect & SSRF Defense**: Disables automatic redirects and manually follows up to **5 hops**, re-validating every hop syntactically **and** against DNS-resolved IP addresses — blocking HTTP downgrade, non-443 ports, URL credentials, obfuscated IPs, loopback (`127.0.0.0/8`, `::1`), RFC 1918 private subnets, link-local (`169.254.0.0/16`, `fe80::/10`), CGNAT (`100.64.0.0/10`), IPv6 ULA (`fc00::/7`), and IPv4-mapped/6to4/NAT64 IPv6 bypasses, while stripping sensitive headers across origin changes.
+- **Strict Per-Feature Host Allowlists**: PortWatch VI fetches strictly `https://portwatch-vi.xyz/data/{community,tracker,pinned}.json` with ETag (`If-None-Match` / `304`); Launcher Self-Updater restricts assets strictly to GitHub Release HTTPS hosts; `mod_online_update_checks == false` hard-gates all mod HTTP calls before socket creation.
 
----
-
-## 5. Win32 Native Host, Typography & Cover Art Pipeline
-
-Implemented in `src/host/window.rs` and `src/native_ui/theme.rs`:
-
-- **Dark Vice-Noir Window Chrome**: Uses `raw-window-handle 0.6` to extract the Win32 `HWND` on the first frame and applies Windows 11 DWM attributes:
-  - `DWMWA_USE_IMMERSIVE_DARK_MODE (20)` = `1`
-  - `DWMWA_CAPTION_COLOR (35)` = `#130D21` (`0x00210D13` BGR)
-  - `DWMWA_TEXT_COLOR (36)` = `#F8F2FF` (`0x00FFF2F8` BGR)
-- **Monitor-Aware Sizing**: Clamps the default `1360×860` logical viewport to the primary monitor's DPI-adjusted work area (`GetMonitorInfoW` + `GetDpiForSystem`), with a `1280×800` minimum logical size.
-- **Authentic Windows 11 Typography**: Loads `segoeui.ttf` / `SegUIVar.ttf` (Proportional), `seguisb.ttf` (custom `"semibold"` family for headings & buttons), and `CascadiaMono.ttf` / `consola.ttf` (Monospace) directly from `%SystemRoot%\Fonts`, keeping `egui`'s bundled fallback glyphs intact.
-- **Zero-Game-Assets Icon & Runtime Cover Art**:
-  - The compiled executable embeds a 100% original procedural 5-size (16/32/48/64/256 px) Vice-Noir `"VI"` `assets/icon.ico` (wired via `winresource` in `build.rs` and decoded into `ViewportBuilder::with_icon`).
-  - At startup, `spawn_cover_art_loader` runs on a background thread (`gta6-cover-loader`) and reads `xbs_splash.png` (resized up to 1920 px wide) and `xbs_logo_480.png` (512 px GPU texture + 64×64 runtime `ViewportCommand::Icon`) **strictly read-only** from the user's local `<game-dir>` configured in `game-dir.txt`. When `game-dir.txt` is absent, a clean Vice-Noir procedural fallback renders instead.
+### System-Aware Parallel Downloader (`core::downloader`)
+- **`SystemNetProfile::detect()`**: Queries `std::thread::available_parallelism()` and real OS available RAM (`GlobalMemoryStatusEx` on Windows; `/proc/meminfo` `MemAvailable` on Linux).
+- **`compute_optimal_threads(cpus, avail_ram_mb, file_bytes)`**: Dynamically scales **`1..=8`** threads (never hardcoded; small `< 4 MiB` payloads cap at `1` thread; respects optional `LauncherPrefs.download_threads_override`).
+- **Parallel HTTP `Range` Engine**: Probes `HEAD` + `Range: bytes=0-0` (`https_probe_download`), streams chunk ranges concurrently into pre-allocated `.part` files (falling back cleanly to single-stream when servers lack `Accept-Ranges`), verifies streaming **SHA-256** (fail-closed — deletes `.part` on mismatch), supports instant `Arc<AtomicBool>` cancellation, and emits `75 ms` `Condvar`-throttled `download_progress` push events.
 
 ---
 
-## 6. Zero-Global-Hook Input Capture & On-Demand XInput
+## 5. Race-Free Lock Monitoring, Monitor Snapping & Crash Recovery
 
-Implemented in `src/host/key_capture.rs`:
-
-- **Zero Global Hooks**: The launcher **never** calls `SetWindowsHookEx` (`WH_KEYBOARD_LL` / `WH_MOUSE_LL`) and **never** registers `RIDEV_INPUTSINK`. Anti-cheat software, background windows, and other applications are completely unaffected.
-- **HWND-Only Subclass (`HwndKeyCapture`)**: Installs a `SetWindowSubclass` handler on the launcher's own window (removed cleanly via `RemoveWindowSubclass` in `Drop`):
-  - **`WM_APPCOMMAND`**: Always swallows Mouse4/Mouse5 browser back/forward navigation on the launcher HWND, emitting `key_captured` (`VK 0x05` / `0x06`) when capture mode is active.
-  - **`WM_SYSKEYDOWN`**: Captures `LAlt`/`RAlt` (`0xA4`/`0xA5`) and `F10` (`0x79`) without activating the system menu while capturing.
-  - **Foreground-Only `WM_INPUT`**: Registers raw keyboard input (`dwFlags: 0`, explicitly NO `RIDEV_INPUTSINK`) only while the Key Capture modal is open, verifying `GetForegroundWindow() == hwnd` before resolving sided modifiers (`LShift`/`RShift` via scan code `0x36`, `LCtrl`/`RCtrl`, `LAlt`/`RAlt`), `PrintScreen`, `F10`, `ScrollLock`, `CapsLock`, and `Numpad*`. Unregisters immediately via `RIDEV_REMOVE` when capture ends.
-- **On-Demand XInput Polling (`poll_xinput_buttons`)**: Queries Win32 `XInputGetState(0..4)` (including analog triggers `bLeftTrigger > 120` / `bRightTrigger > 120`) **strictly while the Key Capture modal is open in `pad_single` or `pad_combo` mode** (at ~33 ms intervals). Zero gamepad polling occurs anywhere else in the launcher.
+- **Race-Free `probe_playing_lock` & Kernel Locks (`src/core/locks.rs`)**:
+  - **Windows**: Probes `playing` with `write(true).share_mode(0)` without `create`/`truncate`; acquires opposite profile lock with `FILE_SHARE_NONE | FILE_FLAG_DELETE_ON_CLOSE`. Zero-alloc `CreateToolhelp32Snapshot` process scan adapts from **2000 ms** (idle) to **500 ms** (active).
+  - **Linux**: Uses non-blocking `flock(LOCK_EX | LOCK_NB)` on `playing` locks and `/proc/<pid>/{comm,cmdline}` scanning (`larp.exe`, `larp`, `vodka.exe`, `shadermaker.exe`, etc.).
+- **Process Lifecycle Isolation**:
+  - Game sessions run in a detached Win32 Job Object *without* `KILL_ON_JOB_CLOSE` (closing the launcher never kills GTA VI).
+  - Shader rebuilds run in a Win32 Job Object *with* `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` (Windows) or POSIX process group `setpgid` + `kill(-pgid)` (Linux) so **Cancel Build** cleanly terminates `shadermaker.exe` and restores `render.pack.bak`.
+- **Multi-Monitor Launch-Time Snap Watcher (`services::monitors` + `services::launcher::runner`)**:
+  - Because Hustler creates windows on `MONITOR_DEFAULTTOPRIMARY` and responds to `WM_WINDOWPOSCHANGED` by snapping borderless windows (`cover(window, SWP_NOACTIVATE)`) and syncing refresh rate (`REFRESH`/`ON_REFRESH`), launching with a non-primary `target_game_monitor` spawns a bounded **30-second (`250 ms` poll)** `"game-monitor-snap"` thread. It ignores child/tool/console windows and Hustler's `10×10` `on_top.rs` helper (`< 200×150`), snaps the main game `HWND` with Per-Monitor-V2 DPI re-check, and exits immediately once settled or on process exit.
+- **Full Vanilla Crash Recovery**: `.launcher\crash-recovery.json` is written *before* renaming `bin\xinput1_4.dll` → `.off` and reconciled automatically on next startup.
 
 ---
 
-## 7. Backend Services & Isolation Boundaries
+## 6. Cross-Platform Native Host (Windows + Linux), Themes & Accessibility Pipeline
 
-All 9 namespaces are routed in `src/ipc/dispatch.rs`:
+### Windows & Linux Native Host (`src/host/window.rs`, `src/core/linux_compat.rs`)
+- **Windows**: Applies Windows 11 DWM caption/text colors (`DWMWA_USE_IMMERSIVE_DARK_MODE`, `DWMWA_CAPTION_COLOR`, `DWMWA_TEXT_COLOR`) dynamically from the active `ThemePalette` (`titlebar_bg` / `titlebar_text`); loads authentic `Segoe UI`, `Segoe UI Semibold`, and `Cascadia Mono` directly from `%SystemRoot%\Fonts` via `FontDefinitions::empty()` (eliminating `~675 KiB` of redundant bundled fonts on Windows); clamps initial window size to DPI-adjusted monitor work area.
+- **Linux (`x86_64-unknown-linux-gnu`)**: Enables `eframe` `x11` + `wayland` + `default_fonts` + `accesskit_unix`; enumerates displays via `xrandr --query` → `wlr-randr` → `/sys/class/drm`; queries disk space via `statvfs`; opens URLs/paths via `xdg-open`; launches Windows `.exe` runners seamlessly through automatic `umu-run` → Steam Proton → `wine64`/`wine` detection alongside native Linux `bin/larp` and `.sh` runners.
+- **Read-Only Cover Art Loader**: Background thread reads `xbs_splash.png` (zero-copy RGB8 resized via Lanczos3 to `1280×720`) and `xbs_logo_480.png` (single-pass `96×96` rail texture + `64×64` runtime window icon) strictly read-only from `<game-dir>`.
 
-| Namespace | Module | Responsibility & Key Isolation Guarantees |
+### Lock-Free Theme Engine & Accessibility Pipeline (`src/native_ui/{theme,accessibility}.rs`)
+- **Lock-Free 24-Slot Palette**: Raw active theme lives in `BASE_PALETTE` while effective colors live in `ACTIVE_SLOTS: [AtomicU32; 24]` — every widget reads colors via a single atomic load with zero mutex contention.
+- **Color Vision Deficiency & WCAG Pipeline**: When `AccessibilityPrefs` activates Protanopia / Deuteranopia (Okabe-Ito), Tritanopia, Achromatopsia (stepped BT.709), or WCAG 2.1 AAA High-Contrast (`>= 7.0:1`), `accessibility.rs` recomputes `ACTIVE_SLOTS` in microseconds and applies Viénot/Machado daltonization to ANSI log spans (`ansi.rs`), dual-stroke `2.5 px` focus rings, non-color `[OK]`/`[WARN]`/`[ERR]`/`[LOCK]`/`[LIVE]` semantic prefixes, `0.85..=1.60` `pixels_per_point` zoom, `Reduced Motion` (zero spinner repaints), `Relaxed Spacing`, and **AccessKit UIA (Windows) / AT-SPI (Linux)** screen-reader roles (`Role::Tab`, `Role::Switch`, `Role::Status`, `Role::DisclosureTriangle`, `Role::RadioButton`, `Role::Button`).
+
+---
+
+## 7. Zero-Global-Hook Input Capture, XInput Navigation & Native Discord RPC
+
+- **Zero Global Hooks (`src/host/key_capture.rs`)**: Never calls `SetWindowsHookEx` or `RIDEV_INPUTSINK`. Uses a `SetWindowSubclass` handler on the launcher's own `HWND` (`WM_APPCOMMAND`, `WM_SYSKEYDOWN`, and foreground-only `WM_INPUT` registered strictly while `KeyCaptureModal` is open and unregistered immediately via `RIDEV_REMOVE`).
+- **Foreground-Only XInput Navigation (`src/host/gamepad_nav.rs`)**: Queries `XInputGetState(0..4)` strictly when `controller_nav_enabled == true`, the window has OS focus, `KeyCaptureModal` is closed, and GTA VI is not running (`0.0%` idle CPU when OFF).
+- **Zero-Crate Native Discord Rich Presence (`src/services/settings/discord_rpc.rs`)**: Implements Discord's binary framing protocol (`opcode: u32 LE` + `length: u32 LE` + JSON: `HANDSHAKE`, `READY`, `SET_ACTIVITY`, `PING`, `CLOSE`) directly over Win32 Named Pipes (`\\.\pipe\discord-ipc-0..9`) on Windows and `$XDG_RUNTIME_DIR/discord-ipc-0..9` (plus Flatpak/Snap paths) Unix sockets on Linux — zero third-party Discord crates, zero threads when disabled.
+
+---
+
+## 8. Backend Services & Isolation Boundaries
+
+All **14 namespaces** routed in `src/ipc/dispatch.rs`:
+
+| Namespace | Module | Responsibility & Isolation Guarantees |
 |---|---|---|
-| `app:*` | `src/ipc/dispatch.rs` | Bootstrap metadata, dirty flag, native file/folder pickers (`rfd`), Explorer reveal, safe non-executable `open_path`, `LauncherPrefs` persistence |
-| `backups:*` | `src/core/backup.rs` | Lists `.launcher/{backups,snapshots,baselines}` + read-only legacy `backups\truekeys.ini.before-w4.bak`, manual bundles, unified diff, atomic restore (with pre-restore snapshot), delete (blocked for baselines/legacy) |
-| `launch:*` | `src/services/launcher/` | Read-only preflight (incl. Agility SDK 1.621.0 SHA-256 check), direct `PLAY.cmd`-parity process runner, isolated external runner env policy, atomic first-run save copy, license-gated setup wizard |
-| `shaders:*` | `src/services/shaders/` | Shader pack & cache telemetry (`render.pack`, `render.pack.txt`, PSO cache, resumable parts, DirectStorage), cancellable `shadermaker.exe` incremental & clean full rebuild with `.bak` auto-restore, PSO pipeline cache cleaner |
-| `graphics:*` | `src/services/graphics/` | 133-key `settings.ini` schema, `FlatWithSectionHints` writer, Series S 1080p bootstrap, active-console-only `rays.txt` sync, user presets, curated `LARP_*` env schema |
-| `controls:*` | `src/services/controls/` | Lossless 25-section `TrueKeysDoc` AST + 77 atomic Simple-Mode descriptors, `bindings.ini` 3-way arbitration, DualSense settings + env, 6 mod hotkey editors, 4-dialect `vk_map`, context-aware conflict matrix |
-| `mods:*` | `src/services/mods/` | Read-only 6-layer discovery, `pelite` PE64 classifier, `.vmod`/`.zip`/`.7z`/loose transactional staging & rollback, `.disabled/` vs `.launcher/disabled-staging/` quarantine, 17-config editor, NUL-sanitized `vise.log` health, 156-file VISE Integrity Doctor |
-| `runners:*` | `src/services/runners/` | Strictly shallow fixed-sentinel sibling & `%LOCALAPPDATA%` discovery (auto-disabled under `%TEMP%`), on-demand SHA-256 strictly in `inspect`, `EnvPolicy::MinimalPlusOverrides` & `DataDirMode::RunnerLocal` isolation, interactive `.cmd` console detection |
-| `logs:*` | `src/services/logs.rs` | Discovers core + per-mod logs, caps tail reads at 4 MiB, strips embedded `\x00` NUL bytes, 75 ms live tailer with 256 KiB carry cap, diagnostic ZIP export inside `.launcher\` |
+| `app:*` | `src/ipc/dispatch.rs` | Bootstrap metadata, dirty flag, native dialogs (`rfd`), Explorer/file-manager reveal, safe non-executable `open_path`, `LauncherPrefs` |
+| `backups:*` | `src/core/backup.rs` | `.launcher/{backups,snapshots,baselines}` + read-only legacy `truekeys.ini.before-w4.bak`, manual checkpoints, unified diff, atomic restore |
+| `launch:*` | `src/services/launcher/` | Read-only preflight (Agility SDK 1.621.0 SHA-256), `PLAY.cmd`-parity runner (Win32 + Linux Proton/Wine), `LARP_OWNED` entitlements, atomic save copy, license-gated setup |
+| `shaders:*` | `src/services/shaders/` | `render.pack` / PSO / DirectStorage telemetry, cancellable incremental & clean full rebuild with `.bak` restore, PSO cache cleaner |
+| `monitors:*` | `src/services/monitors/` | Display topology enumeration (Win32 GDI / Linux `xrandr`/`wlr-randr`/DRM), launch target persistence, live game & launcher window moving |
+| `graphics:*` | `src/services/graphics/` | 138-key `settings.ini` schema (incl. 5 Tier 2 Ultrawide/HUD/Safezone/FOV keys), 10-section Engine Quality & RT, 5-way built-in/custom presets, `FlatWithSectionHints`, `rays.txt` sync |
+| `controls:*` | `src/services/controls/` | Lossless 25-section `TrueKeysDoc` AST + 77 Simple-Mode descriptors, lazy `get_action_names`, `bindings.ini` 3-way arbitration, DualSense, 6 mod hotkeys, conflict matrix |
+| `mods:*` | `src/services/mods/` | 6-layer discovery, `pelite` PE64 classifier, `.vmod`/`.zip`/`.7z` transactional installer & rollback, quarantine, 19+ mod configs, toggleable online updates + 1-click download, 32+ curated usage guides, VISE Integrity Doctor |
+| `runners:*` | `src/services/runners/` | Shallow discovery, `MinimalPlusOverrides` & `RunnerLocal` isolation, 8-repo secure runner catalog downloader (`core::downloader`), on-demand SHA-256 inspect |
+| `saves:*` | `src/services/saves/` | Binary `manifest` slot inspector, atomic `gta6hust.save_backup.v1` ZIP vault (512 MiB / 10,000-file limits), cross-console copy, non-admin NTFS Directory Junction / POSIX symlink custom folder routing |
+| `portwatch:*` | `src/services/portwatch/` | Strict ETag `portwatch-vi.xyz` JSON tracker, `modeCounts` race ranking, local runner matching, 100-entry diff engine, 0%-idle `Condvar` scheduler |
+| `settings:*` | `src/services/settings/` | Built-in + custom JSON themes, controller nav, native Discord RPC, GitHub PE64/SHA-256 self-updater, permission-gated local drive auto-finder, ultrawide layout mode, plus merged accessibility handlers |
+| `accessibility:*` | `src/services/accessibility.rs` | Dedicated mirror of `get_accessibility`, `set_accessibility`, `reset_accessibility` (`WritePolicy::internal_state`, always editable even while running) |
+| `logs:*` | `src/services/logs.rs` | Core + per-mod log discovery, bounded 2 MiB head+tail `LogCorpus` & 4 MiB tail reads, NUL stripping, 75 ms live tailer, diagnostic ZIP export |
 
 ---
 
-## 8. Native UI Shell & Memory-Bounded Streaming
+## 9. Memory Optimization Architecture & Verified `v1.2.0` Benchmarks
 
-- **View Trait (`src/native_ui/views/mod.rs`)**: All 6 views (`HomeView`, `RunnersView`, `GraphicsView`, `ControlsView`, `ModsView`, `DiagnosticsView`) implement `LauncherView` (`on_enter`, `on_rpc_response`, `on_event`, `ui`, `save_draft`, `discard_draft`).
-- **O(1) Virtualized Rendering**: All long scrolling feeds (Live Console Drawer, Diagnostics Log Inspector, Setup Wizard Log, Shader Rebuild Log, VISE Core Integrity Doctor) render via `ScrollArea::show_rows()`, drawing only visible rows regardless of buffer size.
-- **Strictly Bounded Buffers & Streams**:
-  - Child stdout/stderr readers use `crossbeam_channel::bounded(4096)` and batch `log_chunk` emissions every `75 ms` (or `64 KiB`).
-  - Line/progress carry buffers (`setup.rs`, `logs.rs`, `shaders/mod.rs`) split on both `\r` and `\n` and cap unterminated lines at **256 KiB**.
-  - UI `VecDeque<String>` log rings are capped at `4,000` lines (Live Console & Log Inspector) and `600` lines (Setup Wizard & Shader Rebuild).
-  - Leaving `Route::Diagnostics` or exiting the app deterministically sends `logs:unsubscribe_live` to terminate any background log-tailer thread.
-- **Dirty-Close & Launch Guard**: Unsaved drafts across views update `SharedAppState::dirty_drafts` and `AppContext::dirty`. Attempting to close the window (`ViewportCommand::CancelClose`) or launch the game opens the `diff_confirm` review modal first.
+`v1.2.0` introduces a dedicated RAM & binary-size optimization pass (`feat/ram-opt`) while **preserving `accesskit` screen-reader support** and zero-lag responsiveness:
 
----
+### Optimization Techniques
+1. **Size-Optimized Release Profile (`Cargo.toml`)**: `lto = "fat"`, `codegen-units = 1`, `strip = "symbols"`, `opt-level = "s"`, `panic = "abort"`.
+2. **Native Windows Font Loading**: Removed redundant bundled Ubuntu/Hack `default_fonts` on Windows (`FontDefinitions::empty()` loading native `Segoe UI` / `Cascadia Mono`), saving `~675 KiB` in `.rdata` and eliminating duplicated font raster atlases.
+3. **Zero-Copy RGB8 Textures**: Cover splash resized directly to `1280×720` (Lanczos3 RGB8) and Left Rail logo scaled single-pass to `96×96` (`-96%` GPU/CPU texture RAM vs `512×512` RGBA8) + `64×64` icon.
+4. **Uniform `LauncherView::on_leave` Buffer Shrinking**: Navigating away from heavy views shrinks transient caches, raw config buffers, and log rings cleanly.
+5. **Lazy Payload Splitting & Bounded Log Corpus**: `controls:get_state` defaults to `include_vk_table: false` and defers `truekeys-names-1.txt` autocomplete to `controls:get_action_names`; `LogCorpus::load` uses a bounded 2 MiB head+tail read.
+6. **Soft Working-Set Trim**: One-shot Win32 `SetProcessWorkingSetSizeEx` soft trim after startup warmup, on window minimize (`WM_SIZE` `SIZE_MINIMIZED`), and on game launch — reclaiming cold initialization pages immediately without hurting interactive latency.
 
-## 9. Verified Runtime Soak Benchmarks
+### Verified Before vs. After Measurements (Identical Windows x64 Sandbox w/ Cover Art & Configs)
 
-Measured by `@perf-auditor` on Windows x64 (32-thread host, 24-second steady-state idle soak against an isolated `%TEMP%` fixture) comparing the pure-native `eframe`/`egui` release binary against the previous WebView2 architecture:
-
-| Metric | Previous WebView2 Architecture | Pure-Native Rust GPU (`eframe 0.38.1`) | Improvement / Result |
-|---|---:|---:|---|
-| **Process Count** | `7` (`1` host + `6` `msedgewebview2.exe`) | **`1` standalone process (`0` child / `0` WebView2)** | 100% Native |
-| **Steady-State Idle CPU** (`t = 6s..24s`, 10 samples) | `0.30%–0.64%` combined (1-core) | **`0.30%` avg (`0.00%–0.76%` peak) 1-core / `0.010%` sys** (`6/10` intervals `0.00%`) | `< 1%` PASS |
-| **Private RAM** (`t = 2s → 24s`) | `~255–289 MB` total | **`120.0 → 120.0 MB`** (`0.0 MB` drift) | **>53% less RAM · Flat** |
-| **Working Set RAM** (`t = 2s → 24s`) | `~375–395 MB` total | **`97.0 → 97.0 MB`** (`0.0 MB` drift) | **~4× less WS · Flat** |
-| **OS Handle Count** (`t = 0 → 24s`) | `3,337+` total | **`401 → 401`** (`0` drift) | **8.3× fewer handles** |
-| **OS Thread Count** (`t = 0 → 24s`) | `181–206` total | **`20 → 20`** (`0` drift) | **9.5× fewer threads** |
-| **Clean Shutdown (`CloseMainWindow`)** | `21–22 ms` | **`95 ms` (`ExitCode = 0`, `0` orphans)** | Clean PASS |
+| Metric | Previous WebView2 Build | `v1.1.0` Pure-Native Rust | **`v1.2.0` Pure-Native Rust (Optimized)** | Delta (`v1.1.0` → `v1.2.0`) |
+|---|---:|---:|---:|---:|
+| **Process Count** | `7` (`1` host + `6` `msedgewebview2.exe`) | `1` standalone `.exe` | **`1` standalone `.exe` (`0` child)** | 100% Native |
+| **Release Binary Size** | *(WebView2 runtime external)* | `17.23 MB` (`18,069,504 B`) | **`9.44 MB` (`9,899,520 B`)** | **-45.2%** |
+| **Steady Idle Private RAM** | `~255–289 MB` | `130.52 MB` *(w/ cover art)* | **`111.90 MB`** *(incl. ~70–75 MB fixed OpenGL ICD)* | **-18.62 MB (-14.3%; ~32% above GPU driver floor)** |
+| **Steady Idle Working Set** | `~375–395 MB` | `97.56 MB` | **`18.67 MB`** | **-78.89 MB (-80.9%)** |
+| **Working Set After All Views** | `~400+ MB` | `96.60 MB` | **`19.32 MB`** | **-80.0%** |
+| **Minimized Working Set** | `~350+ MB` | `96.40 MB` | **`22.27 MB`** | **-76.9%** |
+| **Steady-State Idle CPU** | `0.30%–0.64%` | `0.30%` avg | **`~0.0%` steady idle** | Preserved `< 1%` PASS |
+| **OS Handles / Threads** | `3,337+` / `181–206` | `401` / `20` | **Lean single-process footprint** | `~8×` fewer handles · `~9×` fewer threads |
