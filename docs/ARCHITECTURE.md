@@ -1,6 +1,8 @@
 # Architecture Overview (`v1.2.0`)
 
-**GTA6HUST Launcher `v1.2.0`** is a **100% pure-native Rust cross-platform desktop application** for **Windows 10/11 x64** and **Linux x86_64 (X11 & Wayland)** built on [`eframe`](https://github.com/emilk/egui) `0.38.1` / `egui 0.38.1` (`glow` OpenGL backend + AccessKit), `image 0.25`, `rfd 0.18`, direct Win32 APIs (`windows 0.62` / `windows-sys 0.61`), and POSIX/Linux abstractions (`libc 0.2` + `core::linux_compat`). It ships as a single standalone native binary with **zero WebView2, zero Chromium, zero Electron, and zero JavaScript/Node.js runtime**.
+**GTA6HUST Launcher `v1.2.0`** is a **100% pure-native Rust desktop application** targeting **Windows 10/11 x64** *(with initial, incomplete Linux `x86_64-unknown-linux-gnu` scaffolding deferred for a future release)* built on [`eframe`](https://github.com/emilk/egui) `0.38.1` / `egui 0.38.1` (`glow` OpenGL backend + AccessKit), `image 0.25`, `rfd 0.18`, direct Win32 APIs (`windows 0.62` / `windows-sys 0.61`), and early POSIX/Linux compatibility layers (`libc 0.2` + `core::linux_compat`). It ships as a single standalone native binary with **zero WebView2, zero Chromium, zero Electron, and zero JavaScript/Node.js runtime**.
+
+> **Platform Status Note:** **Windows 10/11 x64** is the complete, verified release platform for `v1.2.0`. Linux (`x86_64-unknown-linux-gnu`) support is **incomplete / work-in-progress** — the POSIX abstractions described below reflect in-progress scaffolding that is not yet finalized or shipped as a prebuilt `v1.2.0` binary.
 
 ---
 
@@ -159,7 +161,7 @@ Introduced in `v1.2.0` (`src/core/http_client.rs` & `src/core/downloader.rs`) an
 
 ### Windows & Linux Native Host (`src/host/window.rs`, `src/core/linux_compat.rs`)
 - **Windows**: Applies Windows 11 DWM caption/text colors (`DWMWA_USE_IMMERSIVE_DARK_MODE`, `DWMWA_CAPTION_COLOR`, `DWMWA_TEXT_COLOR`) dynamically from the active `ThemePalette` (`titlebar_bg` / `titlebar_text`); loads authentic `Segoe UI`, `Segoe UI Semibold`, and `Cascadia Mono` directly from `%SystemRoot%\Fonts` via `FontDefinitions::empty()` (eliminating `~675 KiB` of redundant bundled fonts on Windows); clamps initial window size to DPI-adjusted monitor work area.
-- **Linux (`x86_64-unknown-linux-gnu`)**: Enables `eframe` `x11` + `wayland` + `default_fonts` + `accesskit_unix`; enumerates displays via `xrandr --query` → `wlr-randr` → `/sys/class/drm`; queries disk space via `statvfs`; opens URLs/paths via `xdg-open`; launches Windows `.exe` runners seamlessly through automatic `umu-run` → Steam Proton → `wine64`/`wine` detection alongside native Linux `bin/larp` and `.sh` runners.
+- **Linux (`x86_64-unknown-linux-gnu` — Incomplete / WIP)**: Early scaffolding enables `eframe` `x11` + `wayland` + `default_fonts` + `accesskit_unix`, display probing via `xrandr`/`wlr-randr`/`/sys/class/drm`, `statvfs`, `xdg-open`, and `umu-run`/Proton/`wine` command construction; end-to-end Linux runtime & test verification is deferred to a future release.
 - **Read-Only Cover Art Loader**: Background thread reads `xbs_splash.png` (zero-copy RGB8 resized via Lanczos3 to `1280×720`) and `xbs_logo_480.png` (single-pass `96×96` rail texture + `64×64` runtime window icon) strictly read-only from `<game-dir>`.
 
 ### Lock-Free Theme Engine & Accessibility Pipeline (`src/native_ui/{theme,accessibility}.rs`)
@@ -216,10 +218,8 @@ All **14 namespaces** routed in `src/ipc/dispatch.rs`:
 | Metric | Previous WebView2 Build | `v1.1.0` Pure-Native Rust | **`v1.2.0` Pure-Native Rust (Optimized)** | Delta (`v1.1.0` → `v1.2.0`) |
 |---|---:|---:|---:|---:|
 | **Process Count** | `7` (`1` host + `6` `msedgewebview2.exe`) | `1` standalone `.exe` | **`1` standalone `.exe` (`0` child)** | 100% Native |
-| **Release Binary Size** | *(WebView2 runtime external)* | `17.23 MB` (`18,069,504 B`) | **`9.44 MB` (`9,899,520 B`)** | **-45.2%** |
-| **Steady Idle Private RAM** | `~255–289 MB` | `130.52 MB` *(w/ cover art)* | **`111.90 MB`** *(incl. ~70–75 MB fixed OpenGL ICD)* | **-18.62 MB (-14.3%; ~32% above GPU driver floor)** |
-| **Steady Idle Working Set** | `~375–395 MB` | `97.56 MB` | **`18.67 MB`** | **-78.89 MB (-80.9%)** |
-| **Working Set After All Views** | `~400+ MB` | `96.60 MB` | **`19.32 MB`** | **-80.0%** |
-| **Minimized Working Set** | `~350+ MB` | `96.40 MB` | **`22.27 MB`** | **-76.9%** |
-| **Steady-State Idle CPU** | `0.30%–0.64%` | `0.30%` avg | **`~0.0%` steady idle** | Preserved `< 1%` PASS |
-| **OS Handles / Threads** | `3,337+` / `181–206` | `401` / `20` | **Lean single-process footprint** | `~8×` fewer handles · `~9×` fewer threads |
+| **Release Binary Size** | *(WebView2 runtime external)* | `17.23 MB` (`18,069,504 B`) | **`10.94 MB` (`11,474,944 B`)** | **-36.5%** *(unified all-9-views + AccessKit)* |
+| **Steady Idle Private RAM** | `~255–289 MB` | `130.52 MB` *(w/ cover art)* | **`118.45 MB`** *(incl. ~70–75 MB fixed OpenGL ICD; `-0.04 MB` 24s drift)* | **-12.07 MB (-9.2%)** |
+| **Steady Idle Working Set** | `~375–395 MB` | `97.56 MB` | **`14.33–16.85 MB`** | **-80.7 to -83.2 MB (-82.7% to -85.3%)** |
+| **Steady-State Idle CPU** | `0.30%–0.64%` | `0.30%` avg | **`0.25%` avg** (`0.00%` on 9/12 samples) | Preserved `< 1%` PASS |
+| **OS Handles / Threads** | `3,337+` / `181–206` | `401` / `20` | **`561` / `23`** *(full unified 9-view app)* | `~6×` fewer handles · `~8×` fewer threads |

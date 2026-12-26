@@ -1,6 +1,6 @@
 # GTA6HUST Launcher — User Guide (`v1.2.0`)
 
-Welcome to **GTA6HUST Launcher `v1.2.0`**, a standalone, pure-native Rust GPU desktop launcher, configuration studio, multi-runner manager, shader rebuild utility, 6-layer mod manager, save vault, PortWatch VI live tracker, and accessibility-ready companion for the **GTA6HUST (Hustler)** PC port on **Windows 10/11 x64** and **Linux x86_64 (X11 & Wayland)**.
+Welcome to **GTA6HUST Launcher `v1.2.0`**, a standalone, pure-native Rust GPU desktop launcher, configuration studio, multi-runner manager, shader rebuild utility, 6-layer mod manager, save vault, PortWatch VI live tracker, and accessibility-ready companion for the **GTA6HUST (Hustler)** PC port on **Windows 10/11 x64** *(with experimental, incomplete Linux x86_64 scaffolding deferred to a future release)*.
 
 > **Zero Game Files Notice:** GTA6HUST Launcher never modifies, moves, or deletes anything inside your GTA VI game copy (`game-dir.txt`). All configuration edits happen strictly inside your port directory (or portable `.launcher\` / `.launcher/` state folder) with automatic timestamped backups before every write.
 
@@ -36,10 +36,8 @@ Download the latest release from [GitHub Releases](https://github.com/Jhill1203/
 3. **Portable Standalone Executable (`GTA6HUST-Launcher.exe`)**
    - Drop directly into your GTA6HUST port root beside `PLAY.cmd` (for example, `H:\GTA6HUST\GTA6HUST-Launcher.exe`) and double-click, or launch from any folder with `--root <path-to-port>`.
 
-### Native Linux x86_64 (X11 & Wayland)
-1. Download `GTA6HUST-Launcher-1.2.0-linux-x86_64.tar.gz` (or build from source — see [DEVELOPMENT.md](DEVELOPMENT.md)).
-2. Extract `GTA6HUST-Launcher`, make it executable (`chmod +x GTA6HUST-Launcher`), and run it with `--root /path/to/GTA6HUST` (or place it inside your port folder).
-3. Supports **both** native Linux runner binaries (`bin/larp`, `.sh` scripts) and Windows `.exe` runners via automatic **`umu-run` → Steam Proton → `wine64` / `wine`** detection (with an isolated `.launcher/wineprefix` managed automatically).
+### Native Linux x86_64 *(Incomplete / Work-in-Progress — Deferred)*
+> **Not shipped in `v1.2.0`:** Linux (`x86_64-unknown-linux-gnu`) support is currently incomplete and deferred to a future release. Initial cross-platform scaffolding (`core::linux_compat`, X11/Wayland/Proton/Wine plumbing) exists in the source tree, but no prebuilt Linux binary is published for `v1.2.0` and Linux runtime/test verification is not yet finished. **Windows 10/11 x64 is the complete, verified target for `v1.2.0`.**
 
 ### First-Time Port Setup & Persistent Navigation Sidebar
 - If `game-dir.txt`, `bin\D3D12\D3D12Core.dll`, `bin\larp.exe`, or `bin\render.pack` are missing, the **Preflight Health Strip** highlights what is needed and lets you launch the built-in **Setup / Repair Wizard** or use **Settings → Game Paths & Finder** to locate your legal game copy automatically (after explicit permission confirmation).

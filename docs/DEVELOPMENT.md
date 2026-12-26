@@ -1,6 +1,8 @@
 # Development & Contributor Guide (`v1.2.0`)
 
-This guide covers building **GTA6HUST Launcher `v1.2.0`** from source on **Windows** and **Linux**, packaging the pure-native Windows Setup `.exe` and WiX v4 `.msi` installers, running the isolated test suites, using the native GPU visual QA screenshot harness, navigating the module map, and upholding the project's safety, accessibility, and memory invariants.
+This guide covers building **GTA6HUST Launcher `v1.2.0`** from source on **Windows 10/11 x64** *(plus current status of the incomplete Linux x86_64 port)*, packaging the pure-native Windows Setup `.exe` and WiX v4 `.msi` installers, running the isolated test suites, using the native GPU visual QA screenshot harness, navigating the module map, and upholding the project's safety, accessibility, and memory invariants.
+
+> **Linux Port Status (`v1.2.0`):** **Windows 10/11 x64** is the complete, verified release target for `v1.2.0`. Linux (`x86_64-unknown-linux-gnu`) support is currently **incomplete / work-in-progress** (early cross-platform scaffolding is checked in, deferred for a future release).
 
 ---
 
@@ -27,7 +29,8 @@ GTA6HUST Launcher is **100% pure Rust** — there is **no Node.js, no npm, no We
 - **OpenGL 3.2+ GPU Driver**: Used by `eframe`'s `glow` backend.
 - **Optional (for `.msi` packaging)**: WiX Toolset v4 (`dotnet tool install --global wix`).
 
-### Linux x86_64 (`x86_64-unknown-linux-gnu`)
+### Linux x86_64 (`x86_64-unknown-linux-gnu` — Incomplete / WIP)
+> **Work-in-Progress:** Linux compilation scaffolding exists in the repository, but end-to-end Linux testing and packaging are incomplete and deferred past `v1.2.0`.
 - **Rust Toolchain**: Rust `1.95+` (`x86_64-unknown-linux-gnu`).
 - **System Libraries** (Debian/Ubuntu example):
   ```bash
@@ -49,11 +52,12 @@ cargo check --bin GTA6HUST-Launcher
 # Run the full isolated %TEMP% test suite
 cargo test --bin GTA6HUST-Launcher
 
-# Build optimized standalone release binary -> target\release\GTA6HUST-Launcher.exe (~9.44 MB)
+# Build optimized standalone release binary -> target\release\GTA6HUST-Launcher.exe (~10.94 MB)
 cargo build --release
 ```
 
-### Linux (Bash)
+### Linux (Bash — Incomplete / WIP)
+> Experimental / incomplete in `v1.2.0`; not yet verified for end-user release.
 ```bash
 # Type-check & test natively on Linux
 cargo check --bin GTA6HUST-Launcher
@@ -106,10 +110,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File installer\build-installers.p
 cargo test --manifest-path installer\Cargo.toml
 ```
 
-### Cross-Platform GitHub Actions CI (`.github/workflows/build-release.yml`)
-- **`build-windows`**: Runs `cargo check`, `cargo test`, `cargo build --release`, `installer/Cargo.toml` tests, and `installer/build-installers.ps1 -RequireWix` to emit portable `.exe`, `-Setup.exe`, and `-x64.msi`.
-- **`build-linux`**: Installs GTK3/X11/Wayland/Mesa/AccessKit dev libs, runs `cargo check`, `cargo test`, and packages `GTA6HUST-Launcher-<Version>-linux-x86_64.tar.gz`.
-- **`release`**: On `v*` git tags, publishes all Windows + Linux artifacts alongside a verified `SHA256SUMS.txt`.
+### GitHub Actions CI (`.github/workflows/build-release.yml`)
+- **`build-windows`**: Primary verified job — runs `cargo check`, `cargo test`, `cargo build --release`, `installer/Cargo.toml` tests, and `installer/build-installers.ps1 -RequireWix` to emit portable `.exe`, `-Setup.exe`, and `-x64.msi`.
+- **`build-linux` *(WIP / non-blocking)***: Experimental Linux check/test job (`continue-on-error: true` while the Linux port remains incomplete and deferred past `v1.2.0`).
+- **`release`**: Manual `workflow_dispatch` fallback (curated `v1.2.0` Windows releases are published directly without CI tag-push overwrites).
 
 ---
 

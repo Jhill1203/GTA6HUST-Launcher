@@ -1,12 +1,16 @@
 # GTA6HUST Launcher `v1.2.0`
 
-![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64%20%7C%20Linux%20x86__64-0078D4?style=flat-square)
+![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64%20(Linux%20WIP)-0078D4?style=flat-square)
 ![Rust](https://img.shields.io/badge/Rust-2024%20Edition%20%7C%20Pure%20Native-F24998?style=flat-square)
 ![GUI](https://img.shields.io/badge/GUI-eframe%200.38.1%20%2F%20egui%20Glow%20%2B%20AccessKit-22D3C5?style=flat-square)
-![Zero WebView2](https://img.shields.io/badge/WebView2-0%20Processes%20%7C%209.44%20MB%20EXE-3DDC97?style=flat-square)
+![Zero WebView2](https://img.shields.io/badge/WebView2-0%20Processes%20%7C%2010.94%20MB%20EXE-3DDC97?style=flat-square)
 ![License](https://img.shields.io/badge/license-MITNC--1.0%20(MIT%20%2B%20No%20Claude)-FFAD42?style=flat-square)
 
-A **100% pure-native Rust GPU desktop launcher**, 138-key graphics & ultrawide/HUD studio, shader rebuild utility, multi-runner manager & downloader, 6-layer mod manager, atomic save vault, PortWatch VI live tracker, and WCAG accessibility companion for the **GTA6HUST (Hustler)** PC port on **Windows 10/11 x64** and **Linux x86_64 (X11 & Wayland)** — built with [`eframe`](https://github.com/emilk/egui) `0.38.1` / `egui 0.38.1` (`glow` OpenGL + `accesskit`) with **zero WebView2, zero Chromium, zero Electron, and zero Node.js**.
+A **100% pure-native Rust GPU desktop launcher**, 138-key graphics & ultrawide/HUD studio, shader rebuild utility, multi-runner manager & downloader, 6-layer mod manager, atomic save vault, PortWatch VI live tracker, and WCAG accessibility companion for the **GTA6HUST (Hustler)** PC port on **Windows 10/11 x64** — built with [`eframe`](https://github.com/emilk/egui) `0.38.1` / `egui 0.38.1` (`glow` OpenGL + `accesskit`) with **zero WebView2, zero Chromium, zero Electron, and zero Node.js**.
+
+> **Platform Status (`v1.2.0`):**
+> - **Windows 10/11 x64 (`x86_64-pc-windows-msvc`)**: **Complete & verified release target** (portable `.exe`, per-user Setup `.exe`, and per-user WiX v4 `.msi`).
+> - **Linux (`x86_64-unknown-linux-gnu`)**: **Incomplete / Work-in-Progress.** Initial cross-platform scaffolding (`core::linux_compat`, X11/Wayland/Proton plumbing) is present in the repository, but Linux support is **unfinished, unverified end-to-end, and deferred to a future release** — no prebuilt Linux binary is included in `v1.2.0`.
 
 > **Zero Game Files or Copyrighted Assets Included**
 > This repository contains **only** source-available launcher & installer code and an original procedural Vice-Noir `"VI"` icon (`assets/icon.ico`). No Rockstar Games, Take-Two Interactive, Microsoft, or NVIDIA binaries, textures, shaders, or copyrighted files are included. When running locally beside your own legal copy configured in `game-dir.txt`, the launcher reads `xbs_splash.png` and `xbs_logo_480.png` **strictly read-only** at runtime for its Launch Hub artwork (falling back cleanly to procedural Vice-Noir art when absent).
@@ -32,11 +36,10 @@ Measured on Windows x64 in an identical sandbox with cover art & active configs 
 | Metric | Previous WebView2 Build | `v1.1.0` Pure-Native Rust | **`v1.2.0` Pure-Native Rust (Optimized)** |
 |---|---:|---:|---:|
 | **Process Count** | `7` (`1` host + `6` `msedgewebview2.exe`) | `1` standalone `.exe` | **`1` standalone binary (`0` child / `0` WebView2)** |
-| **Release Binary Size** | *(WebView2 external)* | `17.23 MB` | **`9.44 MB` (`-45.2%`)** |
-| **Steady Idle Private RAM** | `~255–289 MB` | `130.52 MB` | **`111.90 MB` (`-18.62 MB / -14.3%`; ~32% below non-GPU floor)** |
-| **Steady Idle Working Set** | `~375–395 MB` | `97.56 MB` | **`18.67 MB` (`-78.89 MB / -80.9%`)** |
-| **Working Set (All Views / Minimized)** | `~350–400+ MB` | `96.60 MB` / `96.40 MB` | **`19.32 MB` (`-80.0%`) / `22.27 MB` (`-76.9%`)** |
-| **Steady-State Idle CPU** | `0.30%–0.64%` | `0.30%` avg | **`~0.0%` steady idle** (`0` background polling threads when idle) |
+| **Release Binary Size** | *(WebView2 external)* | `17.23 MB` | **`10.94 MB` (`-36.5%`, all 9 views + AccessKit)** |
+| **Steady Idle Private RAM** | `~255–289 MB` | `130.52 MB` | **`118.45 MB` (`-12.07 MB / -9.2%`, `-0.04 MB` 24s drift)** |
+| **Steady Idle Working Set** | `~375–395 MB` | `97.56 MB` | **`14.33–16.85 MB` (`-82.7%` to `-85.3%`)** |
+| **Steady-State Idle CPU** | `0.30%–0.64%` | `0.30%` avg | **`0.25%` avg (`0.00%` on 9/12 samples; `0` idle polling threads)** |
 
 ---
 
@@ -59,29 +62,23 @@ Measured on Windows x64 in an identical sandbox with cover art & active configs 
 
 ## Quick Start
 
-### End Users (Prebuilt Releases)
+### End Users (Prebuilt Releases — Windows x64)
 Download from [GitHub Releases](https://github.com/Jhill1203/GTA6HUST-Launcher/releases):
 - **Windows Per-User Setup Wizard (Zero-UAC)**: Run `GTA6HUST-Launcher-1.2.0-Setup.exe` (or `GTA6HUST-Launcher-1.2.0-x64.msi`).
 - **Windows Portable**: Drop `GTA6HUST-Launcher.exe` into your GTA6HUST port root beside `PLAY.cmd` and run it.
-- **Linux x86_64**: Extract `GTA6HUST-Launcher-1.2.0-linux-x86_64.tar.gz` and launch `./GTA6HUST-Launcher --root /path/to/GTA6HUST`.
+- **Linux x86_64**: *Incomplete / work-in-progress — deferred to a future release (no prebuilt Linux binary ships in `v1.2.0`).*
 
-### Building from Source (Windows or Linux)
+### Building from Source (Windows x64)
 Requires **Rust `1.95+`** (Rust 2024 edition; zero Node.js / zero WebView2):
 
 ```powershell
-# Windows: test, build release binary (~9.44 MB), and build per-user Setup EXE + WiX v4 MSI
+# Windows: test, build release binary (~10.94 MB), and build per-user Setup EXE + WiX v4 MSI
 cargo test --bin GTA6HUST-Launcher
 cargo build --release
 powershell -NoProfile -ExecutionPolicy Bypass -File installer\build-installers.ps1 -Version 1.2.0
 ```
 
-```bash
-# Linux (X11 + Wayland): test and build standalone release binary
-cargo test --bin GTA6HUST-Launcher
-cargo build --release --bin GTA6HUST-Launcher
-```
-
-See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for full Linux dependencies, `--root` / `--screenshot-view` / `--screenshot-state` QA flags, and contributor invariants.
+> **Linux Contributors (WIP):** Experimental Linux (`x86_64-unknown-linux-gnu`) scaffolding is included in the repo for future completion, but Linux builds/tests are currently incomplete and not supported for `v1.2.0`. See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for current Linux dependencies, `--root` / `--screenshot-view` / `--screenshot-state` QA flags, and contributor invariants.
 
 ---
 
