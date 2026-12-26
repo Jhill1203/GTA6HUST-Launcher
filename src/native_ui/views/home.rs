@@ -1,4 +1,5 @@
 use crate::core::paths::ConsoleTier;
+use crate::core::prefs::EntitlementPrefs;
 use crate::native_ui::bridge::RpcResponseMsg;
 use crate::native_ui::state::{
     DiffConfirmContext, DiffConfirmRequest, DirtyDraft, LaunchMode, Route, SharedAppState,
@@ -6,6 +7,10 @@ use crate::native_ui::state::{
 use crate::native_ui::views::LauncherView;
 use crate::native_ui::widgets::BadgeTone;
 use crate::native_ui::{theme, widgets};
+use crate::services::graphics::presets::{
+    BUILTIN_PS5_ID, BUILTIN_PS5_PRO_ID, BUILTIN_SERIES_S_ID, BUILTIN_SERIES_X_ID,
+    CUSTOM_PRESET_ID,
+};
 use egui::{
     Align2, Color32, CornerRadius, Frame, Margin, Pos2, Rect, RichText, ScrollArea, Sense, Stroke,
     StrokeKind, Ui, Vec2,
@@ -31,6 +36,8 @@ const RR_PRESET_OPTIONS: &[(&str, &str)] = &[
 struct PresetEntry {
     id: String,
     name: String,
+    tagline: String,
+    builtin: bool,
 }
 
 #[derive(Default)]
@@ -40,6 +47,7 @@ pub struct HomeView {
     screenshot_state_applied: bool,
     launch_mode: Option<LaunchMode>,
     presets: Vec<PresetEntry>,
+    active_preset_id: String,
     selected_preset_id: String,
 }
 
@@ -867,6 +875,7 @@ impl HomeView {
         let rr_on = pf_bool(pf, "ray_reconstruction", false);
         let dlss_preset = pf_str_or(pf, "dlss_preset", "a");
         let rr_preset = pf_str_or(pf, "rr_preset", "a");
+        let pf_active_preset = pf_str_or(pf, "active_preset_id", CUSTOM_PRESET_ID);
         let dlssd_ok = pf
             .and_then(|p| p.pointer("/dlss_dlls/dlssd"))
             .and_then(|v| v.as_bool())
@@ -933,6 +942,175 @@ impl HomeView {
                         });
                         ui.add_space(10.0);
 
+                        // Compact 5-Way Quick Hardware Preset Bar (Series S | Series X | PS5 | PS5 Pro | Custom)
+                        let active_preset = if !self.active_preset_id.is_empty() {
+                            self.active_preset_id.as_str()
+                        } else {
+                            pf_active_preset.as_str()
+                        };
+                        let is_custom_active = !matches!(
+                            active_preset,
+                            BUILTIN_SERIES_S_ID
+                                | BUILTIN_SERIES_X_ID
+                                | BUILTIN_PS5_ID
+                                | BUILTIN_PS5_PRO_ID
+                        );
+                        let matched_custom_name = self
+                            .presets
+                            .iter()
+                            .find(|p| !p.builtin && p.id == active_preset)
+                            .map(|p| p.name.as_str());
+
+                        Frame::new()
+                            .fill(theme::BG_SURFACE_2)
+                            .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                            .corner_radius(CornerRadius::same(8))
+                            .inner_margin(Margin::symmetric(12, 8))
+                            .show(ui, |ui| {
+                                ui.set_min_width(ui.available_width());
+                                ui.spacing_mut().item_spacing.y = 5.0;
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new("Quick Graphics Preset")
+                                            .font(theme::font_semibold(12.5))
+                                            .color(theme::TEXT_PRIMARY),
+                                    );
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            let pill_lbl = match active_preset {
+                                                BUILTIN_SERIES_S_ID => "Series S",
+                                                BUILTIN_SERIES_X_ID => "Series X",
+                                                BUILTIN_PS5_ID => "PS5",
+                                                BUILTIN_PS5_PRO_ID => "PS5 Pro",
+                                                _ => matched_custom_name.unwrap_or("Custom"),
+                                            };
+                                            let pill_tone = match active_preset {
+                                                BUILTIN_SERIES_S_ID => BadgeTone::Gold,
+                                                BUILTIN_SERIES_X_ID => BadgeTone::Teal,
+                                                BUILTIN_PS5_ID => BadgeTone::Violet,
+                                                BUILTIN_PS5_PRO_ID => BadgeTone::Pink,
+                                                _ => BadgeTone::Gold,
+                                            };
+                                            widgets::pill_badge(ui, pill_lbl, pill_tone);
+                                        },
+                                    );
+                                });
+
+                                let mut apply_quick_builtin: Option<&'static str> = None;
+                                let mut jump_custom = false;
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 5.0);
+                                    let quick_pills: &[(&str, &str, BadgeTone, &str)] = &[
+                                        (
+                                            BUILTIN_SERIES_S_ID,
+                                            "Series S",
+                                            BadgeTone::Gold,
+                                            "1080p Series S baseline (1920x1080 + engine defaults)",
+                                        ),
+                                        (
+                                            BUILTIN_SERIES_X_ID,
+                                            "Series X",
+                                            BadgeTone::Teal,
+                                            "Native Xbox Series X defaults across all graphics keys",
+                                        ),
+                                        (
+                                            BUILTIN_PS5_ID,
+                                            "PS5",
+                                            BadgeTone::Violet,
+                                            "PS5 balanced 60 FPS High target + DualSense & PlayStation prompts",
+                                        ),
+                                        (
+                                            BUILTIN_PS5_PRO_ID,
+                                            "PS5 Pro",
+                                            BadgeTone::Pink,
+                                            "PS5 Pro Ultra RT + Ray Reconstruction + 125% world & DualSense",
+                                        ),
+                                    ];
+
+                                    for &(pid, lbl, tone, tip) in quick_pills {
+                                        let sel = active_preset == pid;
+                                        let btn = egui::Button::new(
+                                            RichText::new(lbl)
+                                                .font(theme::font_semibold(11.5))
+                                                .color(if sel {
+                                                    theme::TEXT_PRIMARY
+                                                } else {
+                                                    theme::TEXT_SECONDARY
+                                                }),
+                                        )
+                                        .fill(if sel {
+                                            theme::with_alpha(tone.accent(), 52)
+                                        } else {
+                                            theme::BG_SURFACE_1
+                                        })
+                                        .stroke(Stroke::new(
+                                            if sel { 1.2 } else { 1.0 },
+                                            if sel {
+                                                tone.accent()
+                                            } else {
+                                                theme::BORDER_SUBTLE
+                                            },
+                                        ))
+                                        .corner_radius(CornerRadius::same(12));
+                                        if ui.add_enabled(!running, btn).on_hover_text(tip).clicked() {
+                                            apply_quick_builtin = Some(pid);
+                                        }
+                                    }
+
+                                    let custom_btn = egui::Button::new(
+                                        RichText::new("Custom")
+                                            .font(theme::font_semibold(11.5))
+                                            .color(if is_custom_active {
+                                                theme::TEXT_PRIMARY
+                                            } else {
+                                                theme::TEXT_SECONDARY
+                                            }),
+                                    )
+                                    .fill(if is_custom_active {
+                                        theme::with_alpha(theme::ACCENT_CORAL, 50)
+                                    } else {
+                                        theme::BG_SURFACE_1
+                                    })
+                                    .stroke(Stroke::new(
+                                        if is_custom_active { 1.2 } else { 1.0 },
+                                        if is_custom_active {
+                                            theme::ACCENT_CORAL
+                                        } else {
+                                            theme::BORDER_SUBTLE
+                                        },
+                                    ))
+                                    .corner_radius(CornerRadius::same(12));
+                                    if ui
+                                        .add(custom_btn)
+                                        .on_hover_text(
+                                            "Open Graphics Studio to customize or manage saved presets",
+                                        )
+                                        .clicked()
+                                    {
+                                        jump_custom = true;
+                                    }
+                                });
+
+                                if let Some(bid) = apply_quick_builtin {
+                                    let is_ps5 = bid == BUILTIN_PS5_ID || bid == BUILTIN_PS5_PRO_ID;
+                                    state.rpc.call(
+                                        "home:apply_preset",
+                                        "graphics:apply_preset",
+                                        json!({
+                                            "id": bid,
+                                            "console": state.console_tier.as_str(),
+                                            "apply_ps5_env": is_ps5,
+                                        }),
+                                    );
+                                }
+                                if jump_custom {
+                                    state.navigate(Route::Graphics);
+                                }
+                            });
+
+                        ui.add_space(8.0);
+
                         // Ray Reconstruction row
                         Frame::new()
                             .fill(theme::BG_SURFACE_2)
@@ -983,6 +1161,102 @@ impl HomeView {
                                                             )
                                                             .font(theme::font_body(11.5))
                                                             .color(theme::TEXT_MUTED),
+                                                        )
+                                                        .wrap(),
+                                                    );
+                                                },
+                                            );
+                                        },
+                                    );
+                                });
+                            });
+
+                        ui.add_space(8.0);
+
+                        // Ultimate Edition (LARP_OWNED) Master Toggle row
+                        let ent = state.prefs.entitlements.clone();
+                        let resolved_owned = ent.resolved_larp_owned();
+                        let ult_active = ent.ultimate_edition_enabled && resolved_owned.is_some();
+                        Frame::new()
+                            .fill(theme::BG_SURFACE_2)
+                            .stroke(Stroke::new(
+                                1.0,
+                                if ult_active {
+                                    BadgeTone::Gold.border()
+                                } else {
+                                    theme::BORDER_SUBTLE
+                                },
+                            ))
+                            .corner_radius(CornerRadius::same(8))
+                            .inner_margin(Margin::symmetric(12, 9))
+                            .show(ui, |ui| {
+                                ui.set_min_width(ui.available_width());
+                                ui.horizontal(|ui| {
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            let mut checked = ent.ultimate_edition_enabled;
+                                            let resp = widgets::toggle_switch(
+                                                ui,
+                                                &mut checked,
+                                                !running,
+                                            );
+                                            if resp.changed() {
+                                                let mut updated = ent.clone();
+                                                updated.ultimate_edition_enabled = checked;
+                                                if checked
+                                                    && !updated.pack_9pn4llbr8rch
+                                                    && !updated.pack_9plvssh8849x
+                                                {
+                                                    updated.pack_9pn4llbr8rch = true;
+                                                    updated.pack_9plvssh8849x = true;
+                                                }
+                                                state.prefs.entitlements = updated.clone();
+                                                state.rpc.call(
+                                                    "home:set_entitlements",
+                                                    "launch:set_entitlements",
+                                                    json!({
+                                                        "ultimate_edition_enabled": updated.ultimate_edition_enabled,
+                                                        "pack_9pn4llbr8rch": updated.pack_9pn4llbr8rch,
+                                                        "pack_9plvssh8849x": updated.pack_9plvssh8849x,
+                                                    }),
+                                                );
+                                            }
+                                            ui.with_layout(
+                                                egui::Layout::top_down(egui::Align::LEFT),
+                                                |ui| {
+                                                    ui.set_min_width(ui.available_width());
+                                                    ui.horizontal(|ui| {
+                                                        ui.label(
+                                                            RichText::new("Ultimate Edition (LARP_OWNED)")
+                                                                .font(theme::font_semibold(13.0))
+                                                                .color(theme::TEXT_PRIMARY),
+                                                        );
+                                                        widgets::pill_badge(
+                                                            ui,
+                                                            if ult_active {
+                                                                "Ultimate"
+                                                            } else {
+                                                                "Standard"
+                                                            },
+                                                            if ult_active {
+                                                                BadgeTone::Gold
+                                                            } else {
+                                                                BadgeTone::Neutral
+                                                            },
+                                                        );
+                                                    });
+                                                    let sub = match &resolved_owned {
+                                                        Some(ids) => format!(
+                                                            "Emits LARP_OWNED={ids}. Individual pack toggles in Graphics -> Launch Env."
+                                                        ),
+                                                        None => "Standard Edition — LARP_OWNED omitted on launch. Toggle ON for Ultimate packs.".to_string(),
+                                                    };
+                                                    ui.add(
+                                                        egui::Label::new(
+                                                            RichText::new(sub)
+                                                                .font(theme::font_body(11.5))
+                                                                .color(theme::TEXT_MUTED),
                                                         )
                                                         .wrap(),
                                                     );
@@ -1114,30 +1388,32 @@ impl HomeView {
                         );
                         ui.add_space(10.0);
 
-                        // Preset selector + Apply
+                        // Custom Preset Snapshot selector + Apply
+                        let custom_presets: Vec<&PresetEntry> =
+                            self.presets.iter().filter(|p| !p.builtin).collect();
                         ui.horizontal(|ui| {
-                            let selected_label = self
-                                .presets
+                            let selected_label = custom_presets
                                 .iter()
                                 .find(|p| p.id == self.selected_preset_id)
                                 .map(|p| p.name.as_str())
-                                .unwrap_or(if self.presets.is_empty() {
-                                    "No saved graphics snapshots yet"
+                                .unwrap_or(if custom_presets.is_empty() {
+                                    "No custom snapshots saved yet"
                                 } else {
-                                    "Select a saved graphics snapshot..."
+                                    "Select a custom snapshot..."
                                 });
 
-                            ui.add_enabled_ui(!running && !self.presets.is_empty(), |ui| {
+                            ui.add_enabled_ui(!running && !custom_presets.is_empty(), |ui| {
                                 egui::ComboBox::from_id_salt("home_preset_selector")
                                     .width((ui.available_width() - 78.0).max(130.0))
                                     .selected_text(selected_label)
                                     .show_ui(ui, |ui| {
-                                        for p in &self.presets {
+                                        for p in &custom_presets {
                                             if ui
                                                 .selectable_label(
                                                     self.selected_preset_id == p.id,
                                                     &p.name,
                                                 )
+                                                .on_hover_text(&p.tagline)
                                                 .clicked()
                                             {
                                                 self.selected_preset_id = p.id.clone();
@@ -1146,7 +1422,9 @@ impl HomeView {
                                     });
                             });
 
-                            let can_apply = !running && !self.selected_preset_id.is_empty();
+                            let can_apply = !running
+                                && !self.selected_preset_id.is_empty()
+                                && custom_presets.iter().any(|p| p.id == self.selected_preset_id);
                             if ui
                                 .add_enabled(
                                     can_apply,
@@ -1166,7 +1444,7 @@ impl HomeView {
                                     "graphics:apply_preset",
                                     json!({
                                         "console": state.console_tier.as_str(),
-                                        "preset_id": self.selected_preset_id,
+                                        "id": self.selected_preset_id,
                                     }),
                                 );
                             }
@@ -1243,7 +1521,11 @@ impl HomeView {
                             }
                             if widgets::ghost_button(ui, "Refresh").clicked() {
                                 state.refresh_global_state();
-                                state.rpc.call("home:presets", "graphics:list_presets", json!({}));
+                                state.rpc.call(
+                                    "home:presets",
+                                    "graphics:list_presets",
+                                    json!({ "console": state.console_tier.as_str() }),
+                                );
                             }
                         });
                     });
@@ -1262,9 +1544,11 @@ impl LauncherView for HomeView {
         }
         if !self.presets_loaded {
             self.presets_loaded = true;
-            state
-                .rpc
-                .call("home:presets", "graphics:list_presets", json!({}));
+            state.rpc.call(
+                "home:presets",
+                "graphics:list_presets",
+                json!({ "console": state.console_tier.as_str() }),
+            );
         }
         self.apply_screenshot_state_once(state);
     }
@@ -1272,6 +1556,16 @@ impl LauncherView for HomeView {
     fn on_rpc_response(&mut self, msg: &RpcResponseMsg, state: &mut SharedAppState) -> bool {
         if msg.tag == "global:preflight" {
             self.hydrated = true;
+            if let Ok(val) = &msg.result {
+                if let Some(ap) = val.get("active_preset_id").and_then(|v| v.as_str()) {
+                    self.active_preset_id = ap.to_string();
+                }
+                if let Some(ent_v) = val.get("entitlements") {
+                    if let Ok(ent) = serde_json::from_value::<EntitlementPrefs>(ent_v.clone()) {
+                        state.prefs.entitlements = ent;
+                    }
+                }
+            }
             if state.active_route == Route::Home && state.preflight.is_some() {
                 state.view_ready_for_screenshot = true;
             }
@@ -1281,25 +1575,53 @@ impl LauncherView for HomeView {
             return false;
         }
         if msg.tag == "home:presets" {
-            if let Ok(Value::Array(arr)) = &msg.result {
-                self.presets = arr
-                    .iter()
-                    .filter_map(|v| {
-                        let id = v.get("id")?.as_str()?.to_string();
-                        let name = v
-                            .get("name")
-                            .and_then(|n| n.as_str())
-                            .unwrap_or(&id)
-                            .to_string();
-                        Some(PresetEntry { id, name })
-                    })
-                    .collect();
-                if !self.presets.iter().any(|p| p.id == self.selected_preset_id) {
-                    self.selected_preset_id = self
+            if let Ok(val) = &msg.result {
+                if let Some(ap) = val.get("active_preset_id").and_then(|v| v.as_str()) {
+                    self.active_preset_id = ap.to_string();
+                }
+                let arr_opt = val
+                    .get("presets")
+                    .and_then(|v| v.as_array())
+                    .or_else(|| val.as_array());
+                if let Some(arr) = arr_opt {
+                    self.presets = arr
+                        .iter()
+                        .filter_map(|v| {
+                            let id = v.get("id")?.as_str()?.to_string();
+                            let name = v
+                                .get("name")
+                                .and_then(|n| n.as_str())
+                                .unwrap_or(&id)
+                                .to_string();
+                            let tagline = v
+                                .get("tagline")
+                                .and_then(|t| t.as_str())
+                                .unwrap_or("")
+                                .to_string();
+                            let builtin = v
+                                .get("builtin")
+                                .and_then(|b| b.as_bool())
+                                .unwrap_or(false);
+                            Some(PresetEntry {
+                                id,
+                                name,
+                                tagline,
+                                builtin,
+                            })
+                        })
+                        .collect();
+                    if !self
                         .presets
-                        .first()
-                        .map(|p| p.id.clone())
-                        .unwrap_or_default();
+                        .iter()
+                        .any(|p| !p.builtin && p.id == self.selected_preset_id)
+                    {
+                        self.selected_preset_id = self
+                            .presets
+                            .iter()
+                            .find(|p| !p.builtin)
+                            .map(|p| p.id.clone())
+                            .unwrap_or_default();
+                    }
                 }
             }
             return true;
@@ -1316,6 +1638,11 @@ impl LauncherView for HomeView {
                         );
                     }
                     state.refresh_global_state();
+                    state.rpc.call(
+                        "home:presets",
+                        "graphics:list_presets",
+                        json!({ "console": state.console_tier.as_str() }),
+                    );
                 }
                 Err(err) => {
                     state.push_toast(BadgeTone::Crimson, "Profile Switch Failed", &err.message);
@@ -1332,6 +1659,11 @@ impl LauncherView for HomeView {
                         format!("{label} updated for {}.", state.console_tier.display_name()),
                     );
                     state.refresh_global_state();
+                    state.rpc.call(
+                        "home:presets",
+                        "graphics:list_presets",
+                        json!({ "console": state.console_tier.as_str() }),
+                    );
                 }
                 Err(err) => {
                     state.push_toast(BadgeTone::Crimson, "Update Failed", &err.message);
@@ -1341,19 +1673,52 @@ impl LauncherView for HomeView {
         }
         if msg.tag == "home:apply_preset" {
             match &msg.result {
-                Ok(_) => {
+                Ok(val) => {
+                    let pname = val
+                        .get("applied_preset_name")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("Graphics Preset");
+                    if let Some(ap) = val.get("active_preset_id").and_then(|v| v.as_str()) {
+                        self.active_preset_id = ap.to_string();
+                    }
                     state.push_toast(
                         BadgeTone::Mint,
                         "Preset Applied",
                         format!(
-                            "Applied graphics snapshot to {}.",
+                            "Applied \"{pname}\" to {}.",
                             state.console_tier.display_name()
                         ),
                     );
                     state.refresh_global_state();
+                    state.rpc.call(
+                        "home:presets",
+                        "graphics:list_presets",
+                        json!({ "console": state.console_tier.as_str() }),
+                    );
                 }
                 Err(err) => {
                     state.push_toast(BadgeTone::Crimson, "Preset Error", &err.message);
+                }
+            }
+            return true;
+        }
+        if msg.tag == "home:set_entitlements" {
+            match &msg.result {
+                Ok(val) => {
+                    if let Some(ent_v) = val.get("entitlements") {
+                        if let Ok(ent) = serde_json::from_value::<EntitlementPrefs>(ent_v.clone()) {
+                            state.prefs.entitlements = ent;
+                        }
+                    }
+                    let msg_str = match val.get("resolved_larp_owned").and_then(|v| v.as_str()) {
+                        Some(ids) => format!("Ultimate Edition active (LARP_OWNED={ids})."),
+                        None => "Standard Edition active — LARP_OWNED omitted on launch.".to_string(),
+                    };
+                    state.push_toast(BadgeTone::Mint, "Edition Updated", msg_str);
+                    state.refresh_global_state();
+                }
+                Err(err) => {
+                    state.push_toast(BadgeTone::Crimson, "Entitlement Update Failed", &err.message);
                 }
             }
             return true;
@@ -1370,10 +1735,17 @@ impl LauncherView for HomeView {
     fn ui(&mut self, ui: &mut Ui, state: &mut SharedAppState) {
         self.apply_screenshot_state_once(state);
 
-        ScrollArea::vertical()
+        let scroll_to_lower = state
+            .screenshot_state
+            .as_deref()
+            .is_some_and(|s| s == "quick_overrides");
+        let mut area = ScrollArea::vertical()
             .id_salt("home_main_scroll")
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
+            .auto_shrink([false, false]);
+        if scroll_to_lower {
+            area = area.vertical_scroll_offset(700.0);
+        }
+        area.show(ui, |ui| {
                 let avail_w = (ui.available_width() - 4.0).max(600.0);
 
                 // 1. Official GTA VI Cinematic Hero Showcase + Launch Deck

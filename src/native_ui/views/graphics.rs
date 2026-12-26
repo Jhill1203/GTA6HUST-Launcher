@@ -1,5 +1,7 @@
 use crate::core::paths::ConsoleTier;
-use crate::core::prefs::{LauncherPrefs, SavedGraphicsPreset};
+use crate::core::prefs::{
+    ENTITLEMENT_ID_9PLVSSH8849X, ENTITLEMENT_ID_9PN4LLBR8RCH, EntitlementPrefs, LauncherPrefs,
+};
 use crate::native_ui::bridge::RpcResponseMsg;
 use crate::native_ui::state::{
     DiffConfirmContext, DiffConfirmRequest, DirtyDraft, Route, SharedAppState,
@@ -7,6 +9,10 @@ use crate::native_ui::state::{
 use crate::native_ui::theme;
 use crate::native_ui::views::LauncherView;
 use crate::native_ui::widgets::{self, BadgeTone};
+use crate::services::graphics::presets::{
+    BUILTIN_PS5_ID, BUILTIN_PS5_PRO_ID, BUILTIN_SERIES_S_ID, BUILTIN_SERIES_X_ID,
+    CUSTOM_PRESET_ID,
+};
 use crate::services::graphics::schema::{ApplyWhen, NATIVE_16_9_RESOLUTIONS};
 use egui::{
     Align2, Color32, ComboBox, CornerRadius, Frame, Margin, RichText, ScrollArea, Stroke, TextEdit,
@@ -79,8 +85,21 @@ struct CrashMarkerInfo {
     detail: String,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+struct PresetListEntry {
+    id: String,
+    name: String,
+    #[serde(default)]
+    tagline: String,
+    #[serde(default)]
+    builtin: bool,
+    #[serde(default)]
+    console: String,
+}
+
 #[derive(Debug, Clone, Default)]
 struct GraphicsDiskState {
+    active_preset_id: String,
     settings_ini_path: String,
     settings_ini_exists: bool,
     values: BTreeMap<String, String>,
@@ -513,7 +532,11 @@ pub struct GraphicsView {
     schema: Vec<SchemaSetting>,
     advanced_env: Vec<SchemaEnvVar>,
     disk: GraphicsDiskState,
-    presets: Vec<SavedGraphicsPreset>,
+    presets: Vec<PresetListEntry>,
+    active_preset_id: String,
+    apply_ps5_env: bool,
+    extra_owned_ids_input: String,
+    extra_owned_ids_synced: bool,
     schema_loaded: bool,
     state_loaded: bool,
     loading: bool,
@@ -539,6 +562,7 @@ pub struct GraphicsView {
     // Small native sub-modals
     save_preset_modal_open: bool,
     save_preset_name: String,
+    save_preset_updating_id: Option<String>,
     confirm_action: Option<PendingConfirm>,
 }
 
@@ -551,6 +575,10 @@ impl Default for GraphicsView {
             advanced_env: Vec::new(),
             disk: GraphicsDiskState::default(),
             presets: Vec::new(),
+            active_preset_id: BUILTIN_SERIES_X_ID.to_string(),
+            apply_ps5_env: true,
+            extra_owned_ids_input: String::new(),
+            extra_owned_ids_synced: false,
             schema_loaded: false,
             state_loaded: false,
             loading: true,
@@ -570,6 +598,7 @@ impl Default for GraphicsView {
             draft_lock_larp_rr: None,
             save_preset_modal_open: false,
             save_preset_name: String::new(),
+            save_preset_updating_id: None,
             confirm_action: None,
         }
     }
@@ -588,9 +617,11 @@ impl GraphicsView {
             "graphics:get_state",
             json!({ "console": state.console_tier.as_str() }),
         );
-        state
-            .rpc
-            .call("gfx:presets", "graphics:list_presets", json!({}));
+        state.rpc.call(
+            "gfx:presets",
+            "graphics:list_presets",
+            json!({ "console": state.console_tier.as_str() }),
+        );
         state.rpc.call("gfx:prefs", "app:get_prefs", json!({}));
         state.refresh_monitors();
     }
@@ -931,6 +962,11 @@ impl GraphicsView {
             .unwrap_or_default();
 
         GraphicsDiskState {
+            active_preset_id: val
+                .get("active_preset_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or(CUSTOM_PRESET_ID)
+                .to_string(),
             settings_ini_path: val
                 .get("settings_ini_path")
                 .and_then(|v| v.as_str())
@@ -1106,93 +1142,8 @@ impl GraphicsView {
                 }
             });
 
-            // Row 2: Preset Snapshots + Reset Defaults + File Target / Legend
-            ui.horizontal_wrapped(|ui| {
-                let selected_label = self
-                    .presets
-                    .iter()
-                    .find(|p| p.id == self.selected_preset_id)
-                    .map(|p| format!("{} [{}]", p.name, p.console.as_str().to_ascii_uppercase()))
-                    .unwrap_or_else(|| {
-                        if self.presets.is_empty() {
-                            "No Snapshots Saved".to_string()
-                        } else {
-                            format!("Snapshots ({})...", self.presets.len())
-                        }
-                    });
-
-                ui.add_enabled_ui(!locked && !self.presets.is_empty(), |ui| {
-                    ComboBox::from_id_salt("gfx_preset_combo")
-                        .width(190.0)
-                        .selected_text(selected_label)
-                        .show_ui(ui, |ui| {
-                            for p in &self.presets {
-                                let lbl = format!(
-                                    "{} [{}]",
-                                    p.name,
-                                    p.console.as_str().to_ascii_uppercase()
-                                );
-                                ui.selectable_value(&mut self.selected_preset_id, p.id.clone(), lbl);
-                            }
-                        });
-                });
-
-                let has_preset = !self.selected_preset_id.is_empty()
-                    && self.presets.iter().any(|p| p.id == self.selected_preset_id);
-
-                if ui
-                    .add_enabled(
-                        !locked && has_preset,
-                        egui::Button::new(
-                            RichText::new("Apply")
-                                .font(theme::font_semibold(12.0))
-                                .color(theme::ACCENT_TEAL),
-                        )
-                        .fill(BadgeTone::Teal.fill())
-                        .stroke(Stroke::new(1.0, BadgeTone::Teal.border()))
-                        .corner_radius(CornerRadius::same(7)),
-                    )
-                    .clicked()
-                {
-                    self.confirm_action = Some(PendingConfirm::ApplyPreset);
-                }
-
-                if ui
-                    .add_enabled(
-                        !locked,
-                        egui::Button::new(
-                            RichText::new("Save As...")
-                                .font(theme::font_semibold(12.0))
-                                .color(theme::TEXT_PRIMARY),
-                        )
-                        .fill(theme::BG_SURFACE_2)
-                        .stroke(Stroke::new(1.0, theme::BORDER_STRONG))
-                        .corner_radius(CornerRadius::same(7)),
-                    )
-                    .clicked()
-                {
-                    self.save_preset_name.clear();
-                    self.save_preset_modal_open = true;
-                }
-
-                if has_preset
-                    && ui
-                        .add_enabled(
-                            !locked,
-                            egui::Button::new(
-                                RichText::new("Delete")
-                                    .font(theme::font_semibold(12.0))
-                                    .color(theme::ACCENT_CRIMSON),
-                            )
-                            .fill(BadgeTone::Crimson.fill())
-                            .stroke(Stroke::new(1.0, BadgeTone::Crimson.border()))
-                            .corner_radius(CornerRadius::same(7)),
-                        )
-                        .clicked()
-                {
-                    self.confirm_action = Some(PendingConfirm::DeletePreset);
-                }
-
+            // Row 2: Reset Defaults + Target Path (single clean row, truncated if long)
+            ui.horizontal(|ui| {
                 if ui
                     .add_enabled(
                         !locked,
@@ -1211,18 +1162,23 @@ impl GraphicsView {
                 }
 
                 ui.add_space(6.0);
-                ui.label(
-                    RichText::new(format!("Target: {}", self.disk.settings_ini_path))
-                        .font(theme::font_mono(11.0))
-                        .color(theme::TEXT_MUTED),
-                );
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(format!("Target: {}", self.disk.settings_ini_path))
+                            .font(theme::font_mono(11.0))
+                            .color(theme::TEXT_MUTED),
+                    )
+                    .truncate(),
+                )
+                .on_hover_text(&self.disk.settings_ini_path);
             });
 
-            // Row 3: F10 Apply-Timing Legend
-            ui.horizontal_wrapped(|ui| {
+            // Row 3: F10 Apply-Timing Legend (own full-width row -> zero vertical badge squishing!)
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
                 ui.label(
-                    RichText::new("F10 apply timing:")
-                        .font(theme::font_body(11.5))
+                    RichText::new("F10 timing:")
+                        .font(theme::font_body(11.0))
                         .color(theme::TEXT_MUTED),
                 );
                 widgets::pill_badge(ui, "Live in F10", BadgeTone::Teal);
@@ -1232,6 +1188,11 @@ impl GraphicsView {
                 widgets::pill_badge(ui, "Env Locked", BadgeTone::Gold);
             });
         });
+
+        ui.add_space(6.0);
+
+        // 5-Way Hardware & Custom Preset Bar (Series S | Series X | PS5 | PS5 Pro | Custom)
+        self.render_hardware_preset_bar(ui, state);
 
         ui.add_space(6.0);
 
@@ -1277,6 +1238,349 @@ impl GraphicsView {
                 }
             }
         });
+    }
+
+    fn render_hardware_preset_bar(&mut self, ui: &mut Ui, state: &mut SharedAppState) {
+        let locked = state.is_game_running();
+        let has_unsaved_gfx = !self.draft_settings.is_empty();
+        let effective_active = if has_unsaved_gfx {
+            CUSTOM_PRESET_ID
+        } else {
+            self.active_preset_id.as_str()
+        };
+
+        let is_builtin_active = matches!(
+            effective_active,
+            BUILTIN_SERIES_S_ID | BUILTIN_SERIES_X_ID | BUILTIN_PS5_ID | BUILTIN_PS5_PRO_ID
+        );
+        let is_custom_active = !is_builtin_active;
+
+        let active_accent = match effective_active {
+            BUILTIN_SERIES_S_ID => theme::ACCENT_GOLD,
+            BUILTIN_SERIES_X_ID => theme::ACCENT_TEAL,
+            BUILTIN_PS5_ID => theme::ACCENT_VIOLET,
+            BUILTIN_PS5_PRO_ID => theme::ACCENT_PINK,
+            _ => theme::ACCENT_CORAL,
+        };
+
+        let user_presets: Vec<PresetListEntry> = self
+            .presets
+            .iter()
+            .filter(|p| !p.builtin)
+            .cloned()
+            .collect();
+
+        let matched_user_name = user_presets
+            .iter()
+            .find(|p| p.id == effective_active)
+            .map(|p| p.name.clone());
+
+        let active_tagline = if has_unsaved_gfx {
+            "Unsaved graphics edits active — Review Diff & Save or apply a preset below.".to_string()
+        } else if let Some(ref uname) = matched_user_name {
+            format!("Active saved custom preset: \"{uname}\"")
+        } else if let Some(b) = self.presets.iter().find(|p| p.id == effective_active) {
+            b.tagline.clone()
+        } else {
+            "Custom tuning active (diverges from built-in hardware presets) — save as a snapshot on the right.".to_string()
+        };
+
+        let mut apply_builtin_id: Option<&'static str> = None;
+        let mut do_update_selected = false;
+
+        widgets::accent_card(ui, active_accent, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 6.0;
+
+            // Row 1: 5-Way Hardware & Custom Preset Pills + PS5 DualSense/Prompts Env toggle
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                ui.label(
+                    RichText::new("Preset")
+                        .font(theme::font_semibold(12.0))
+                        .color(theme::TEXT_SECONDARY),
+                );
+
+                let hw_pills: &[(&str, &str, BadgeTone, &str)] = &[
+                    (
+                        BUILTIN_SERIES_S_ID,
+                        "Series S",
+                        BadgeTone::Gold,
+                        "Apply Xbox Series S lighter 1080p console baseline (1920x1080 + engine defaults)",
+                    ),
+                    (
+                        BUILTIN_SERIES_X_ID,
+                        "Series X",
+                        BadgeTone::Teal,
+                        "Apply Xbox Series X full native console defaults across all graphics keys",
+                    ),
+                    (
+                        BUILTIN_PS5_ID,
+                        "PS5",
+                        BadgeTone::Violet,
+                        "Apply PlayStation 5 balanced 60 FPS High target (DLSS Quality, High RT/shadows/volumetrics + optional DualSense/PS prompts)",
+                    ),
+                    (
+                        BUILTIN_PS5_PRO_ID,
+                        "PS5 Pro",
+                        BadgeTone::Pink,
+                        "Apply PlayStation 5 Pro Ultra RT + Ray Reconstruction + DLSS Ultra Quality + 125% draw/crowd/traffic + optional DualSense/PS prompts",
+                    ),
+                ];
+
+                for &(pid, lbl, tone, tip) in hw_pills {
+                    let selected = effective_active == pid;
+                    let fill = if selected {
+                        theme::with_alpha(tone.accent(), 52)
+                    } else {
+                        theme::BG_SURFACE_2
+                    };
+                    let stroke = if selected {
+                        Stroke::new(1.3, tone.accent())
+                    } else {
+                        Stroke::new(1.0, theme::BORDER_SUBTLE)
+                    };
+                    let txt_col = if selected {
+                        theme::TEXT_PRIMARY
+                    } else {
+                        theme::TEXT_SECONDARY
+                    };
+                    let btn = egui::Button::new(
+                        RichText::new(if selected {
+                            format!("● {lbl}")
+                        } else {
+                            lbl.to_string()
+                        })
+                        .font(theme::font_semibold(12.0))
+                        .color(txt_col),
+                    )
+                    .fill(fill)
+                    .stroke(stroke)
+                    .corner_radius(CornerRadius::same(14));
+
+                    let resp = ui.add_enabled(!locked, btn).on_hover_text(tip);
+                    if resp.clicked() {
+                        apply_builtin_id = Some(pid);
+                    }
+                }
+
+                // 5th Pill: Custom (auto-highlighted when settings diverge or match a user preset)
+                let custom_lbl = if has_unsaved_gfx {
+                    "● Custom*".to_string()
+                } else if let Some(ref uname) = matched_user_name {
+                    format!("● Custom: {uname}")
+                } else if is_custom_active {
+                    "● Custom".to_string()
+                } else {
+                    "Custom".to_string()
+                };
+                let custom_fill = if is_custom_active {
+                    theme::with_alpha(theme::ACCENT_CORAL, 50)
+                } else {
+                    theme::BG_SURFACE_2
+                };
+                let custom_stroke = if is_custom_active {
+                    Stroke::new(1.3, theme::ACCENT_CORAL)
+                } else {
+                    Stroke::new(1.0, theme::BORDER_SUBTLE)
+                };
+                let custom_btn = egui::Button::new(
+                    RichText::new(custom_lbl)
+                        .font(theme::font_semibold(12.0))
+                        .color(if is_custom_active {
+                            theme::TEXT_PRIMARY
+                        } else {
+                            theme::TEXT_SECONDARY
+                        }),
+                )
+                .fill(custom_fill)
+                .stroke(custom_stroke)
+                .corner_radius(CornerRadius::same(14));
+                if ui
+                    .add_enabled(!locked, custom_btn)
+                    .on_hover_text(
+                        "Auto-selected whenever settings diverge from built-ins — click to save current tuning as a Custom preset",
+                    )
+                    .clicked()
+                {
+                    self.save_preset_updating_id = None;
+                    self.save_preset_name.clear();
+                    self.save_preset_modal_open = true;
+                }
+
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.add_enabled_ui(!locked, |ui| {
+                        ui.checkbox(&mut self.apply_ps5_env, "PS5 Prompts & DualSense")
+                            .on_hover_text(
+                                "When applying PS5 or PS5 Pro, also set PlayStation prompts (LARP_PROMPTS=playstation), DualSense env flags, and ds_* haptics/speaker defaults.",
+                            );
+                    });
+                });
+            });
+
+            // Row 2: Active preset tagline + Custom Snapshot Load / Save / Update / Delete controls
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let has_user_selected = !self.selected_preset_id.is_empty()
+                        && user_presets.iter().any(|p| p.id == self.selected_preset_id);
+
+                    if has_user_selected
+                        && ui
+                            .add_enabled(
+                                !locked,
+                                egui::Button::new(
+                                    RichText::new("Delete")
+                                        .font(theme::font_semibold(11.5))
+                                        .color(theme::ACCENT_CRIMSON),
+                                )
+                                .fill(BadgeTone::Crimson.fill())
+                                .stroke(Stroke::new(1.0, BadgeTone::Crimson.border()))
+                                .corner_radius(CornerRadius::same(7)),
+                            )
+                            .clicked()
+                    {
+                        self.confirm_action = Some(PendingConfirm::DeletePreset);
+                    }
+
+                    if has_user_selected
+                        && ui
+                            .add_enabled(
+                                !locked,
+                                egui::Button::new(
+                                    RichText::new("Update")
+                                        .font(theme::font_semibold(11.5))
+                                        .color(theme::ACCENT_GOLD),
+                                )
+                                .fill(BadgeTone::Gold.fill())
+                                .stroke(Stroke::new(1.0, BadgeTone::Gold.border()))
+                                .corner_radius(CornerRadius::same(7)),
+                            )
+                            .on_hover_text(
+                                "Overwrite the selected custom preset with your current on-disk graphics settings",
+                            )
+                            .clicked()
+                    {
+                        do_update_selected = true;
+                    }
+
+                    if ui
+                        .add_enabled(
+                            !locked,
+                            egui::Button::new(
+                                RichText::new("Save New...")
+                                    .font(theme::font_semibold(11.5))
+                                    .color(theme::TEXT_PRIMARY),
+                            )
+                            .fill(theme::BG_SURFACE_2)
+                            .stroke(Stroke::new(1.0, theme::BORDER_STRONG))
+                            .corner_radius(CornerRadius::same(7)),
+                        )
+                        .clicked()
+                    {
+                        self.save_preset_updating_id = None;
+                        self.save_preset_name.clear();
+                        self.save_preset_modal_open = true;
+                    }
+
+                    if ui
+                        .add_enabled(
+                            !locked && has_user_selected,
+                            egui::Button::new(
+                                RichText::new("Load")
+                                    .font(theme::font_semibold(11.5))
+                                    .color(theme::ACCENT_TEAL),
+                            )
+                            .fill(BadgeTone::Teal.fill())
+                            .stroke(Stroke::new(1.0, BadgeTone::Teal.border()))
+                            .corner_radius(CornerRadius::same(7)),
+                        )
+                        .clicked()
+                    {
+                        self.confirm_action = Some(PendingConfirm::ApplyPreset);
+                    }
+
+                    let selected_label = user_presets
+                        .iter()
+                        .find(|p| p.id == self.selected_preset_id)
+                        .map(|p| {
+                            format!(
+                                "{} [{}]",
+                                p.name,
+                                p.console.to_ascii_uppercase()
+                            )
+                        })
+                        .unwrap_or_else(|| {
+                            if user_presets.is_empty() {
+                                "No Custom Presets".to_string()
+                            } else {
+                                format!("Custom Presets ({})...", user_presets.len())
+                            }
+                        });
+
+                    ui.add_enabled_ui(!locked && !user_presets.is_empty(), |ui| {
+                        ComboBox::from_id_salt("gfx_preset_combo")
+                            .width(155.0)
+                            .selected_text(selected_label)
+                            .show_ui(ui, |ui| {
+                                for p in &user_presets {
+                                    let lbl = format!(
+                                        "{} [{}]",
+                                        p.name,
+                                        p.console.to_ascii_uppercase()
+                                    );
+                                    ui.selectable_value(
+                                        &mut self.selected_preset_id,
+                                        p.id.clone(),
+                                        lbl,
+                                    );
+                                }
+                            });
+                    });
+
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(&active_tagline)
+                                    .font(theme::font_body(11.5))
+                                    .color(theme::TEXT_MUTED),
+                            )
+                            .truncate(),
+                        )
+                        .on_hover_text(&active_tagline);
+                    });
+                });
+            });
+        });
+
+        if let Some(bid) = apply_builtin_id {
+            self.discard_draft(state);
+            let is_ps5 = bid == BUILTIN_PS5_ID || bid == BUILTIN_PS5_PRO_ID;
+            state.rpc.call(
+                "gfx:apply_preset",
+                "graphics:apply_preset",
+                json!({
+                    "id": bid,
+                    "console": state.console_tier.as_str(),
+                    "apply_ps5_env": is_ps5 && self.apply_ps5_env,
+                }),
+            );
+        }
+
+        if do_update_selected {
+            if let Some(existing) = user_presets.iter().find(|p| p.id == self.selected_preset_id) {
+                state.rpc.call(
+                    "gfx:save_preset",
+                    "graphics:save_preset",
+                    json!({
+                        "preset_id": existing.id,
+                        "name": existing.name,
+                        "console": state.console_tier.as_str(),
+                        "include_root_presets": true,
+                    }),
+                );
+            }
+        }
     }
 
     fn count_for_tab(&self, tab: GraphicsSubTab) -> usize {
@@ -2778,6 +3082,277 @@ impl GraphicsView {
         }
     }
 
+    fn render_entitlements_card(&mut self, ui: &mut Ui, state: &mut SharedAppState) {
+        let locked = state.is_game_running();
+        let ent = state.prefs.entitlements.clone();
+        if !self.extra_owned_ids_synced {
+            self.extra_owned_ids_input = ent.extra_owned_ids.join(", ");
+            self.extra_owned_ids_synced = true;
+        }
+
+        let resolved = ent.resolved_larp_owned();
+        let manual_override = self.effective_env("LARP_OWNED");
+        let card_accent = if ent.ultimate_edition_enabled && resolved.is_some() {
+            theme::ACCENT_GOLD
+        } else {
+            theme::BORDER_STRONG
+        };
+
+        let mut next_ent: Option<EntitlementPrefs> = None;
+
+        widgets::accent_card(ui, card_accent, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 8.0;
+
+            // Header + Master Ultimate Edition Toggle
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            RichText::new("Edition & Store Entitlements (LARP_OWNED)")
+                                .font(theme::font_display(14.5))
+                                .color(theme::TEXT_PRIMARY),
+                        );
+                        widgets::pill_badge(
+                            ui,
+                            if ent.ultimate_edition_enabled && resolved.is_some() {
+                                "Ultimate Edition"
+                            } else {
+                                "Standard Edition"
+                            },
+                            if ent.ultimate_edition_enabled && resolved.is_some() {
+                                BadgeTone::Gold
+                            } else {
+                                BadgeTone::Neutral
+                            },
+                        );
+                        widgets::pill_badge(ui, "Next Launch", BadgeTone::Teal);
+                    });
+                    ui.label(
+                        RichText::new(
+                            "Controls LARP_OWNED emitted on launch (PLAY.cmd default: 9PN4LLBR8RCH,9PLVSSH8849X). Disable to launch as Standard Edition.",
+                        )
+                        .font(theme::font_body(11.5))
+                        .color(theme::TEXT_SECONDARY),
+                    );
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let mut ult = ent.ultimate_edition_enabled;
+                    if widgets::toggle_switch(ui, &mut ult, !locked).changed() {
+                        let mut updated = ent.clone();
+                        updated.ultimate_edition_enabled = ult;
+                        if ult && !updated.pack_9pn4llbr8rch && !updated.pack_9plvssh8849x {
+                            updated.pack_9pn4llbr8rch = true;
+                            updated.pack_9plvssh8849x = true;
+                        }
+                        next_ent = Some(updated);
+                    }
+                    ui.label(
+                        RichText::new(if ent.ultimate_edition_enabled {
+                            "Ultimate ON"
+                        } else {
+                            "Standard"
+                        })
+                        .font(theme::font_semibold(12.0))
+                        .color(theme::TEXT_PRIMARY),
+                    );
+                });
+            });
+
+            // Individual Store Pack Toggles (2 Columns)
+            ui.columns(2, |cols| {
+                // Pack 1: 9PN4LLBR8RCH
+                Frame::new()
+                    .fill(theme::BG_INPUT)
+                    .stroke(Stroke::new(
+                        1.0,
+                        if ent.ultimate_edition_enabled && ent.pack_9pn4llbr8rch {
+                            BadgeTone::Gold.border()
+                        } else {
+                            theme::BORDER_SUBTLE
+                        },
+                    ))
+                    .corner_radius(CornerRadius::same(8))
+                    .inner_margin(Margin::symmetric(12, 8))
+                    .show(&mut cols[0], |ui| {
+                        ui.set_min_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new("Ultimate Pack 1")
+                                            .font(theme::font_semibold(12.5))
+                                            .color(theme::TEXT_PRIMARY),
+                                    );
+                                    ui.label(
+                                        RichText::new(ENTITLEMENT_ID_9PN4LLBR8RCH)
+                                            .font(theme::font_mono(11.0))
+                                            .color(theme::ACCENT_GOLD),
+                                    );
+                                });
+                                ui.label(
+                                    RichText::new(if ent.ultimate_edition_enabled {
+                                        "PLAY.cmd baseline Microsoft Store pack ID #1."
+                                    } else {
+                                        "Paused while Ultimate Edition master toggle is OFF."
+                                    })
+                                    .font(theme::font_body(11.0))
+                                    .color(theme::TEXT_MUTED),
+                                );
+                            });
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    let mut p1 =
+                                        ent.ultimate_edition_enabled && ent.pack_9pn4llbr8rch;
+                                    if widgets::toggle_switch(ui, &mut p1, !locked).changed() {
+                                        let mut updated = ent.clone();
+                                        updated.pack_9pn4llbr8rch = p1;
+                                        if p1 {
+                                            updated.ultimate_edition_enabled = true;
+                                        } else if !updated.pack_9plvssh8849x {
+                                            updated.ultimate_edition_enabled = false;
+                                        }
+                                        next_ent = Some(updated);
+                                    }
+                                },
+                            );
+                        });
+                    });
+
+                // Pack 2: 9PLVSSH8849X
+                Frame::new()
+                    .fill(theme::BG_INPUT)
+                    .stroke(Stroke::new(
+                        1.0,
+                        if ent.ultimate_edition_enabled && ent.pack_9plvssh8849x {
+                            BadgeTone::Gold.border()
+                        } else {
+                            theme::BORDER_SUBTLE
+                        },
+                    ))
+                    .corner_radius(CornerRadius::same(8))
+                    .inner_margin(Margin::symmetric(12, 8))
+                    .show(&mut cols[1], |ui| {
+                        ui.set_min_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new("Ultimate Pack 2")
+                                            .font(theme::font_semibold(12.5))
+                                            .color(theme::TEXT_PRIMARY),
+                                    );
+                                    ui.label(
+                                        RichText::new(ENTITLEMENT_ID_9PLVSSH8849X)
+                                            .font(theme::font_mono(11.0))
+                                            .color(theme::ACCENT_GOLD),
+                                    );
+                                });
+                                ui.label(
+                                    RichText::new(if ent.ultimate_edition_enabled {
+                                        "PLAY.cmd baseline Microsoft Store pack ID #2."
+                                    } else {
+                                        "Paused while Ultimate Edition master toggle is OFF."
+                                    })
+                                    .font(theme::font_body(11.0))
+                                    .color(theme::TEXT_MUTED),
+                                );
+                            });
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    let mut p2 =
+                                        ent.ultimate_edition_enabled && ent.pack_9plvssh8849x;
+                                    if widgets::toggle_switch(ui, &mut p2, !locked).changed() {
+                                        let mut updated = ent.clone();
+                                        updated.pack_9plvssh8849x = p2;
+                                        if p2 {
+                                            updated.ultimate_edition_enabled = true;
+                                        } else if !updated.pack_9pn4llbr8rch {
+                                            updated.ultimate_edition_enabled = false;
+                                        }
+                                        next_ent = Some(updated);
+                                    }
+                                },
+                            );
+                        });
+                    });
+            });
+
+            // Optional Extra Store IDs + Live Resolved LARP_OWNED Preview
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                ui.label(
+                    RichText::new("Extra Store IDs")
+                        .font(theme::font_semibold(11.5))
+                        .color(theme::TEXT_SECONDARY),
+                );
+                ui.add_enabled(
+                    !locked,
+                    TextEdit::singleline(&mut self.extra_owned_ids_input)
+                        .hint_text("Optional extra IDs, comma-separated")
+                        .desired_width(210.0),
+                );
+                if ui
+                    .add_enabled(
+                        !locked,
+                        egui::Button::new(
+                            RichText::new("Apply IDs")
+                                .font(theme::font_semibold(11.5))
+                                .color(theme::ACCENT_TEAL),
+                        )
+                        .fill(BadgeTone::Teal.fill())
+                        .stroke(Stroke::new(1.0, BadgeTone::Teal.border()))
+                        .corner_radius(CornerRadius::same(7)),
+                    )
+                    .clicked()
+                {
+                    let mut updated = ent.clone();
+                    updated.extra_owned_ids = self
+                        .extra_owned_ids_input
+                        .split(',')
+                        .map(|s| s.trim().to_ascii_uppercase())
+                        .filter(|s| !s.is_empty())
+                        .collect();
+                    next_ent = Some(updated);
+                }
+
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if !manual_override.is_empty() {
+                        widgets::pill_badge(
+                            ui,
+                            &format!("Manual Override: LARP_OWNED={manual_override}"),
+                            BadgeTone::Gold,
+                        );
+                    } else if let Some(ref val) = resolved {
+                        widgets::pill_badge(ui, &format!("LARP_OWNED={val}"), BadgeTone::Mint);
+                    } else {
+                        widgets::pill_badge(
+                            ui,
+                            "LARP_OWNED omitted (Standard Edition)",
+                            BadgeTone::Muted,
+                        );
+                    }
+                });
+            });
+        });
+
+        if let Some(updated) = next_ent {
+            state.prefs.entitlements = updated.clone();
+            state.rpc.call(
+                "gfx:set_entitlements",
+                "launch:set_entitlements",
+                json!({
+                    "ultimate_edition_enabled": updated.ultimate_edition_enabled,
+                    "pack_9pn4llbr8rch": updated.pack_9pn4llbr8rch,
+                    "pack_9plvssh8849x": updated.pack_9plvssh8849x,
+                    "extra_owned_ids": updated.extra_owned_ids,
+                }),
+            );
+        }
+    }
+
     fn render_launch_env_tab(&mut self, ui: &mut Ui, state: &mut SharedAppState) {
         let locked = state.is_game_running();
 
@@ -2788,6 +3363,10 @@ impl GraphicsView {
             "Applied AFTER the PLAY.cmd baseline when launching directly via Hustler parity. All overrides take effect on next launch and never leak to external non-Hustler runners.",
             None,
         );
+        ui.add_space(8.0);
+
+        // Edition & Store Entitlements (LARP_OWNED) card
+        self.render_entitlements_card(ui, state);
         ui.add_space(8.0);
 
         // Special card: lock_larp_rr_env toggle
@@ -3116,15 +3695,20 @@ impl GraphicsView {
                             .clicked()
                             {
                                 let name = self.save_preset_name.trim().to_string();
+                                let mut payload = json!({
+                                    "name": name,
+                                    "console": state.console_tier.as_str(),
+                                    "include_root_presets": true
+                                });
+                                if let Some(ref uid) = self.save_preset_updating_id {
+                                    payload["preset_id"] = json!(uid);
+                                }
                                 state.rpc.call(
                                     "gfx:save_preset",
                                     "graphics:save_preset",
-                                    json!({
-                                        "name": name,
-                                        "console": state.console_tier.as_str(),
-                                        "include_root_presets": true
-                                    }),
+                                    payload,
                                 );
+                                self.save_preset_updating_id = None;
                                 self.save_preset_modal_open = false;
                             }
                             if widgets::ghost_button(ui, "Cancel").clicked() {
@@ -3330,6 +3914,9 @@ impl LauncherView for GraphicsView {
                 match &msg.result {
                     Ok(val) => {
                         self.disk = Self::parse_disk_state(val, state.console_tier);
+                        if !self.disk.active_preset_id.is_empty() {
+                            self.active_preset_id = self.disk.active_preset_id.clone();
+                        }
                         state.nav_badges.graphics_modified = self.disk.modified_count;
                         self.load_error = None;
                     }
@@ -3346,13 +3933,25 @@ impl LauncherView for GraphicsView {
             }
             "gfx:presets" => {
                 if let Ok(val) = &msg.result {
-                    if let Ok(list) = serde_json::from_value::<Vec<SavedGraphicsPreset>>(val.clone())
+                    if let Some(active) = val.get("active_preset_id").and_then(|v| v.as_str()) {
+                        self.active_preset_id = active.to_string();
+                    }
+                    let presets_val = val.get("presets").unwrap_or(val);
+                    if let Ok(list) = serde_json::from_value::<Vec<PresetListEntry>>(presets_val.clone())
                     {
                         self.presets = list;
                         if !self.selected_preset_id.is_empty()
-                            && !self.presets.iter().any(|p| p.id == self.selected_preset_id)
+                            && !self
+                                .presets
+                                .iter()
+                                .any(|p| !p.builtin && p.id == self.selected_preset_id)
                         {
                             self.selected_preset_id.clear();
+                        }
+                        if self.selected_preset_id.is_empty() {
+                            if let Some(first_user) = self.presets.iter().find(|p| !p.builtin) {
+                                self.selected_preset_id = first_user.id.clone();
+                            }
                         }
                     }
                 }
@@ -3363,7 +3962,32 @@ impl LauncherView for GraphicsView {
                     if let Ok(p) = serde_json::from_value::<LauncherPrefs>(val.clone()) {
                         self.disk.env_overrides = p.env_overrides.clone();
                         self.disk.lock_larp_rr_env = p.lock_larp_rr_env;
+                        self.extra_owned_ids_input = p.entitlements.extra_owned_ids.join(", ");
+                        self.extra_owned_ids_synced = true;
                         state.prefs = p;
+                    }
+                }
+                true
+            }
+            "gfx:set_entitlements" => {
+                match &msg.result {
+                    Ok(val) => {
+                        if let Some(ent_v) = val.get("entitlements") {
+                            if let Ok(ent) = serde_json::from_value::<EntitlementPrefs>(ent_v.clone()) {
+                                self.extra_owned_ids_input = ent.extra_owned_ids.join(", ");
+                                self.extra_owned_ids_synced = true;
+                                state.prefs.entitlements = ent;
+                            }
+                        }
+                        let msg_str = match val.get("resolved_larp_owned").and_then(|v| v.as_str()) {
+                            Some(owned) => format!("Next launch will emit LARP_OWNED={owned}."),
+                            None => "Standard Edition active — LARP_OWNED will be omitted on launch.".to_string(),
+                        };
+                        state.push_toast(BadgeTone::Mint, "Edition Updated", msg_str);
+                        state.refresh_global_state();
+                    }
+                    Err(e) => {
+                        state.push_toast(BadgeTone::Crimson, "Entitlement Update Failed", &e.message);
                     }
                 }
                 true
@@ -3480,14 +4104,25 @@ impl LauncherView for GraphicsView {
                             .get("applied_preset_name")
                             .and_then(|v| v.as_str())
                             .unwrap_or("Preset");
-                        state.push_toast(
-                            BadgeTone::Mint,
-                            "Preset Applied",
+                        if let Some(active) = val.get("active_preset_id").and_then(|v| v.as_str()) {
+                            self.active_preset_id = active.to_string();
+                        }
+                        let ps5_env = val
+                            .get("applied_ps5_env")
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(false);
+                        let detail = if ps5_env {
+                            format!(
+                                "Applied \"{name}\" (+ PlayStation DualSense/Prompts env) to {}.",
+                                state.console_tier.display_name()
+                            )
+                        } else {
                             format!(
                                 "Applied \"{name}\" to {}.",
                                 state.console_tier.display_name()
-                            ),
-                        );
+                            )
+                        };
+                        state.push_toast(BadgeTone::Mint, "Preset Applied", detail);
                         self.request_reload(state, false);
                         state.refresh_global_state();
                     }
