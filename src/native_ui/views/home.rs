@@ -115,6 +115,9 @@ impl HomeView {
             "setup_wizard" => {
                 state.open_setup_wizard();
             }
+            "shader_rebuild" => {
+                state.open_shader_rebuild();
+            }
             "console_open" => {
                 state.console_drawer.open = true;
             }
@@ -513,13 +516,17 @@ impl HomeView {
             .and_then(|v| v.as_i64());
         let last_summary = pf_str(pf, "last_run_summary");
 
+        enum ChipAction {
+            Navigate(Route, Option<&'static str>),
+            OpenShaderRebuild,
+        }
+
         struct ChipSpec {
             kicker: &'static str,
             value: String,
             sub: String,
             tone: BadgeTone,
-            dest_route: Route,
-            dest_subtab: Option<&'static str>,
+            action: ChipAction,
         }
 
         let chips = vec![
@@ -540,8 +547,7 @@ impl HomeView {
                 } else {
                     BadgeTone::Crimson
                 },
-                dest_route: Route::Diagnostics,
-                dest_subtab: Some("setup"),
+                action: ChipAction::Navigate(Route::Diagnostics, Some("setup")),
             },
             ChipSpec {
                 kicker: "PORT BUILD",
@@ -560,8 +566,7 @@ impl HomeView {
                 } else {
                     BadgeTone::Gold
                 },
-                dest_route: Route::Diagnostics,
-                dest_subtab: Some("setup"),
+                action: ChipAction::Navigate(Route::Diagnostics, Some("setup")),
             },
             ChipSpec {
                 kicker: "SHADER PACK",
@@ -571,19 +576,18 @@ impl HomeView {
                     "Not Compiled".into()
                 },
                 sub: if cache_bytes > 0 {
-                    format!("Cache {}", format_bytes(cache_bytes))
+                    format!("Cache {} · Click to Rebuild", format_bytes(cache_bytes))
                 } else if !render_pack_summary.is_empty() {
-                    render_pack_summary
+                    format!("{render_pack_summary} · Rebuild")
                 } else {
-                    "Inspect cache & shaders".into()
+                    "Open Shader Rebuild Studio".into()
                 },
                 tone: if render_pack_exists {
                     BadgeTone::Mint
                 } else {
                     BadgeTone::Gold
                 },
-                dest_route: Route::Diagnostics,
-                dest_subtab: Some("setup"),
+                action: ChipAction::OpenShaderRebuild,
             },
             ChipSpec {
                 kicker: "D3D12 & NVIDIA",
@@ -604,8 +608,7 @@ impl HomeView {
                 } else {
                     BadgeTone::Gold
                 },
-                dest_route: Route::Graphics,
-                dest_subtab: None,
+                action: ChipAction::Navigate(Route::Graphics, None),
             },
             ChipSpec {
                 kicker: "ACTIVE MODS",
@@ -616,8 +619,7 @@ impl HomeView {
                 } else {
                     BadgeTone::Mint
                 },
-                dest_route: Route::Mods,
-                dest_subtab: None,
+                action: ChipAction::Navigate(Route::Mods, None),
             },
             ChipSpec {
                 kicker: "LAST RUN & ALERTS",
@@ -640,14 +642,16 @@ impl HomeView {
                 } else {
                     BadgeTone::Mint
                 },
-                dest_route: Route::Diagnostics,
-                dest_subtab: Some(if markers_count > 0 { "setup" } else { "logs" }),
+                action: ChipAction::Navigate(
+                    Route::Diagnostics,
+                    Some(if markers_count > 0 { "setup" } else { "logs" }),
+                ),
             },
         ];
 
         // Lay out as 2 spacious rows x 3 equal vertical columns using ui.columns(3, ...)
         // so every chip has full horizontal width and zero vertical character-wrapping.
-        let mut nav_target: Option<(Route, Option<&'static str>)> = None;
+        let mut clicked_action: Option<ChipAction> = None;
 
         for (row_idx, row) in chips.chunks(3).enumerate() {
             ui.columns(3, |cols| {
@@ -660,7 +664,10 @@ impl HomeView {
                         chip.tone,
                     );
                     if clicked {
-                        nav_target = Some((chip.dest_route, chip.dest_subtab));
+                        clicked_action = Some(match chip.action {
+                            ChipAction::Navigate(r, s) => ChipAction::Navigate(r, s),
+                            ChipAction::OpenShaderRebuild => ChipAction::OpenShaderRebuild,
+                        });
                     }
                 }
             });
@@ -669,11 +676,11 @@ impl HomeView {
             }
         }
 
-        if let Some((route, subtab)) = nav_target {
-            if let Some(st) = subtab {
-                state.navigate_to_subtab(route, st);
-            } else {
-                state.navigate(route);
+        if let Some(act) = clicked_action {
+            match act {
+                ChipAction::Navigate(route, Some(st)) => state.navigate_to_subtab(route, st),
+                ChipAction::Navigate(route, None) => state.navigate(route),
+                ChipAction::OpenShaderRebuild => state.open_shader_rebuild(),
             }
         }
     }
@@ -1032,6 +1039,14 @@ impl HomeView {
 
                         ui.add_space(10.0);
                         ui.horizontal_wrapped(|ui| {
+                            if widgets::accent_button(ui, "Rebuild Shaders", BadgeTone::Pink)
+                                .on_hover_text(
+                                    "Open Shader Rebuild Studio (bin\\render.pack & PSO cache tools)",
+                                )
+                                .clicked()
+                            {
+                                state.open_shader_rebuild();
+                            }
                             if ui
                                 .add_enabled(
                                     !running,

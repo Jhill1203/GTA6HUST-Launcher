@@ -801,6 +801,14 @@ impl GraphicsView {
                 if widgets::ghost_button(ui, "Refresh").clicked() {
                     self.request_reload(state, false);
                 }
+                if widgets::accent_button(ui, "Rebuild Shaders", BadgeTone::Pink)
+                    .on_hover_text(
+                        "Open Shader Rebuild Studio (recompile render.pack or clear PSO pipeline cache)",
+                    )
+                    .clicked()
+                {
+                    state.open_shader_rebuild();
+                }
                 let tier_tone = if tier == ConsoleTier::SeriesS {
                     BadgeTone::Gold
                 } else {

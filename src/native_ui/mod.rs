@@ -225,8 +225,44 @@ impl LauncherApp {
                             }
                             self.state.setup_wizard.log_lines.push_back(l.clone());
                         }
+                    } else if source == "shaders" {
+                        for l in &lines {
+                            if self.state.shader_rebuild.log_lines.len() >= 600 {
+                                self.state.shader_rebuild.log_lines.pop_front();
+                            }
+                            self.state.shader_rebuild.log_lines.push_back(l.clone());
+                        }
                     }
                     self.state.console_drawer.push_lines(lines);
+                }
+            }
+            "shader_progress" => {
+                if let Some(stage) = payload.get("stage").and_then(|v| v.as_str()) {
+                    self.state.shader_rebuild.stage = stage.to_string();
+                }
+                if let Some(msg) = payload.get("message").and_then(|v| v.as_str()) {
+                    self.state.shader_rebuild.message = msg.to_string();
+                }
+                if let Some(pct) = payload.get("percent").and_then(|v| v.as_f64()) {
+                    self.state.shader_rebuild.percent = (pct as f32 / 100.0).clamp(0.0, 1.0);
+                }
+                if let Some(done) = payload.get("completed_parts").and_then(|v| v.as_u64()) {
+                    self.state.shader_rebuild.completed_parts = done as u32;
+                }
+                if let Some(total) = payload.get("total_parts").and_then(|v| v.as_u64()) {
+                    self.state.shader_rebuild.total_parts = total as u32;
+                }
+                if let Some(el) = payload.get("elapsed_secs").and_then(|v| v.as_f64()) {
+                    self.state.shader_rebuild.elapsed_secs = el;
+                }
+                if let Some(running) = payload.get("running").and_then(|v| v.as_bool()) {
+                    self.state.shader_rebuild.running = running;
+                    if !running {
+                        self.state.shader_rebuild.cancelling = false;
+                        self.state.shader_rebuild.started_at = None;
+                        self.state.refresh_shader_status();
+                        self.state.refresh_global_state();
+                    }
                 }
             }
             "setup_progress" => {
@@ -420,6 +456,148 @@ impl LauncherApp {
                             self.state.push_toast(
                                 BadgeTone::Crimson,
                                 "Setup Failed",
+                                &err.message,
+                            );
+                        }
+                    }
+                }
+                "global:shader_status" => {
+                    self.state.shader_rebuild.loading_status = false;
+                    if let Ok(ref val) = msg.result {
+                        if !self.state.shader_rebuild.threads_initialized {
+                            if let Some(rec) =
+                                val.get("recommended_threads").and_then(|v| v.as_u64())
+                            {
+                                self.state.shader_rebuild.threads = rec.clamp(1, 256) as u32;
+                                self.state.shader_rebuild.threads_initialized = true;
+                            }
+                        }
+                        self.state.shader_rebuild.status = Some(val.clone());
+                    }
+                }
+                "global:shader_rebuild" => {
+                    self.state.shader_rebuild.running = false;
+                    self.state.shader_rebuild.cancelling = false;
+                    self.state.shader_rebuild.started_at = None;
+                    match &msg.result {
+                        Ok(val) => {
+                            let cancelled = val
+                                .get("cancelled")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false);
+                            let restored = val
+                                .get("backup_restored")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false);
+                            if cancelled {
+                                self.state.shader_rebuild.stage = "cancelled".to_string();
+                                let detail = if restored {
+                                    "Shader rebuild cancelled — restored previous bin\\render.pack."
+                                } else {
+                                    "Shader rebuild cancelled — resumable parts kept."
+                                };
+                                self.state.shader_rebuild.message = detail.to_string();
+                                self.state.push_toast(
+                                    BadgeTone::Gold,
+                                    "Shader Rebuild Cancelled",
+                                    detail,
+                                );
+                            } else {
+                                self.state.shader_rebuild.stage = "done".to_string();
+                                self.state.shader_rebuild.percent = 1.0;
+                                let elapsed = val
+                                    .get("elapsed_secs")
+                                    .and_then(|v| v.as_f64())
+                                    .unwrap_or(0.0);
+                                let detail = format!(
+                                    "bin\\render.pack compiled cleanly in {:.1}s.",
+                                    elapsed
+                                );
+                                self.state.shader_rebuild.last_success = Some(detail.clone());
+                                self.state.push_toast(
+                                    BadgeTone::Mint,
+                                    "Shader Rebuild Complete",
+                                    detail,
+                                );
+                            }
+                            self.state.refresh_shader_status();
+                            self.state.refresh_global_state();
+                        }
+                        Err(err) => {
+                            self.state.shader_rebuild.stage = "error".to_string();
+                            self.state.shader_rebuild.last_error = Some(err.message.clone());
+                            self.state.push_toast(
+                                BadgeTone::Crimson,
+                                "Shader Rebuild Failed",
+                                &err.message,
+                            );
+                            self.state.refresh_shader_status();
+                            self.state.refresh_global_state();
+                        }
+                    }
+                }
+                "global:shader_cancel" => {
+                    self.state.shader_rebuild.cancelling = false;
+                    match &msg.result {
+                        Ok(val) => {
+                            let was_running = val
+                                .get("was_running")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false);
+                            if !was_running {
+                                self.state.shader_rebuild.running = false;
+                                self.state.shader_rebuild.started_at = None;
+                            }
+                            self.state.refresh_shader_status();
+                        }
+                        Err(err) => {
+                            self.state.push_toast(
+                                BadgeTone::Crimson,
+                                "Cancel Failed",
+                                &err.message,
+                            );
+                        }
+                    }
+                }
+                "global:shader_clear_pso" => {
+                    self.state.shader_rebuild.clearing_pso = false;
+                    match &msg.result {
+                        Ok(val) => {
+                            let files = val
+                                .get("files_removed")
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(0);
+                            let freed = val
+                                .get("bytes_freed")
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(0);
+                            let detail = if files == 0 {
+                                "PSO cache was already clean (0 files removed).".to_string()
+                            } else {
+                                format!(
+                                    "Removed {} PSO cache file(s) ({:.1} MB freed). bin\\render.pack & dstorage untouched.",
+                                    files,
+                                    freed as f64 / (1024.0 * 1024.0)
+                                )
+                            };
+                            self.state.shader_rebuild.stage = "done".to_string();
+                            self.state.shader_rebuild.percent = 1.0;
+                            self.state.shader_rebuild.message = detail.clone();
+                            self.state.shader_rebuild.last_success = Some(detail.clone());
+                            self.state.push_toast(
+                                BadgeTone::Mint,
+                                "PSO Pipeline Cache Cleared",
+                                detail,
+                            );
+                            self.state.refresh_shader_status();
+                            self.state.refresh_global_state();
+                        }
+                        Err(err) => {
+                            self.state.shader_rebuild.stage = "error".to_string();
+                            self.state.shader_rebuild.last_error = Some(err.message.clone());
+                            self.state.push_toast(
+                                BadgeTone::Crimson,
+                                "PSO Clear Failed",
                                 &err.message,
                             );
                         }
@@ -1131,9 +1309,12 @@ impl LauncherApp {
         };
         self.screenshot_frames += 1;
 
+        let shader_ready = !self.state.shader_rebuild.open
+            || self.state.shader_rebuild.status.is_some();
         let hydrated = self.state.cover_art_loaded
             && self.state.preflight.is_some()
-            && self.state.view_ready_for_screenshot;
+            && self.state.view_ready_for_screenshot
+            && shader_ready;
         if hydrated {
             self.screenshot_ready_frames += 1;
         }
@@ -1235,6 +1416,7 @@ impl eframe::App for LauncherApp {
         // 4. Global Modals, Drag-and-Drop Overlay & Toasts
         modals::diff_confirm::show(&ctx, &mut self.state);
         modals::license_setup::show(&ctx, &mut self.state);
+        modals::shader_rebuild::show(&ctx, &mut self.state);
         self.handle_os_drag_and_drop(&ctx);
         self.render_toasts(&ctx);
 
@@ -1243,7 +1425,10 @@ impl eframe::App for LauncherApp {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        // Ensure any live log tail thread is stopped cleanly on shutdown.
+        // Ensure any active shader rebuild or live log tail stops cleanly on shutdown.
+        if self.state.shader_rebuild.running {
+            let _ = crate::services::shaders::handle("cancel", json!({}), &self.state.app_ctx);
+        }
         let _ = crate::services::logs::handle(
             "unsubscribe_live",
             json!({}),

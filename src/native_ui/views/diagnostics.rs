@@ -88,6 +88,7 @@ pub struct DiagnosticsView {
     // Setup / Repair state
     game_dir_draft: String,
     game_dir_initialized: bool,
+    screenshot_state_applied: bool,
 }
 
 impl Default for DiagnosticsView {
@@ -118,6 +119,7 @@ impl Default for DiagnosticsView {
             manual_reason: "manual_checkpoint".to_string(),
             game_dir_draft: String::new(),
             game_dir_initialized: false,
+            screenshot_state_applied: false,
         }
     }
 }
@@ -1250,6 +1252,18 @@ impl DiagnosticsView {
                         ui.horizontal_wrapped(|ui| {
                             if widgets::accent_button(
                                 ui,
+                                "Rebuild Shaders & PSO Cache",
+                                BadgeTone::Pink,
+                            )
+                            .on_hover_text(
+                                "Open Shader Rebuild Studio (Incremental / Clean Full / Clear PSO Pipeline Cache)",
+                            )
+                            .clicked()
+                            {
+                                state.open_shader_rebuild();
+                            }
+                            if widgets::accent_button(
+                                ui,
                                 "Export Diagnostics Bundle (.zip)",
                                 BadgeTone::Teal,
                             )
@@ -1287,6 +1301,15 @@ impl LauncherView for DiagnosticsView {
                 "setup" => DiagTab::Setup,
                 _ => DiagTab::Logs,
             };
+        }
+        if !self.screenshot_state_applied {
+            if let Some(mode) = state.screenshot_state.clone() {
+                self.screenshot_state_applied = true;
+                if mode == "shader_rebuild" {
+                    self.active_tab = DiagTab::Setup;
+                    state.open_shader_rebuild();
+                }
+            }
         }
         self.sync_game_dir_from_state(state);
 

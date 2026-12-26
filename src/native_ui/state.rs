@@ -219,6 +219,72 @@ impl Default for SetupWizardState {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ShaderActionMode {
+    #[default]
+    Incremental,
+    CleanFull,
+    ClearPsoOnly,
+}
+
+#[derive(Debug, Clone)]
+pub struct ShaderRebuildState {
+    pub open: bool,
+    pub mode: ShaderActionMode,
+    pub threads: u32,
+    pub threads_initialized: bool,
+    pub backup_existing_pack: bool,
+    pub also_clear_pso_cache: bool,
+    pub include_collected: bool,
+    pub loading_status: bool,
+    pub status: Option<Value>,
+    pub running: bool,
+    pub cancelling: bool,
+    pub clearing_pso: bool,
+    pub started_at: Option<Instant>,
+    pub stage: String,
+    pub message: String,
+    pub percent: f32,
+    pub completed_parts: u32,
+    pub total_parts: u32,
+    pub elapsed_secs: f64,
+    pub last_error: Option<String>,
+    pub last_success: Option<String>,
+    pub log_lines: VecDeque<String>,
+}
+
+impl Default for ShaderRebuildState {
+    fn default() -> Self {
+        let default_threads = std::thread::available_parallelism()
+            .map(|n| n.get().div_ceil(2).clamp(1, 256) as u32)
+            .unwrap_or(4);
+        Self {
+            open: false,
+            mode: ShaderActionMode::Incremental,
+            threads: default_threads,
+            threads_initialized: false,
+            backup_existing_pack: true,
+            also_clear_pso_cache: false,
+            include_collected: false,
+            loading_status: false,
+            status: None,
+            running: false,
+            cancelling: false,
+            clearing_pso: false,
+            started_at: None,
+            stage: "idle".to_string(),
+            message: "Select a mode and click Rebuild Shaders or Clear PSO Cache.".to_string(),
+            percent: 0.0,
+            completed_parts: 0,
+            total_parts: 0,
+            elapsed_secs: 0.0,
+            last_error: None,
+            last_success: None,
+            log_lines: VecDeque::with_capacity(256),
+        }
+    }
+}
+
 pub struct SharedAppState {
     pub active_route: Route,
     pub pending_route: Option<Route>,
@@ -250,6 +316,7 @@ pub struct SharedAppState {
     pub diff_confirm: Option<DiffConfirmRequest>,
     pub safe_launch_modal: SafeLaunchModalState,
     pub setup_wizard: SetupWizardState,
+    pub shader_rebuild: ShaderRebuildState,
     pub pending_save_all_then_action: Option<DiffConfirmContext>,
     pub pending_discard_all: bool,
     pub launch_in_flight: bool,
@@ -298,6 +365,7 @@ impl SharedAppState {
             diff_confirm: None,
             safe_launch_modal: SafeLaunchModalState::default(),
             setup_wizard: SetupWizardState::default(),
+            shader_rebuild: ShaderRebuildState::default(),
             pending_save_all_then_action: None,
             pending_discard_all: false,
             launch_in_flight: false,
@@ -432,6 +500,21 @@ impl SharedAppState {
     pub fn open_setup_wizard(&mut self) {
         self.setup_wizard.open = true;
         self.setup_wizard.last_error = None;
+    }
+
+    pub fn open_shader_rebuild(&mut self) {
+        self.shader_rebuild.open = true;
+        if !self.shader_rebuild.running {
+            self.shader_rebuild.last_error = None;
+            self.shader_rebuild.last_success = None;
+        }
+        self.refresh_shader_status();
+    }
+
+    pub fn refresh_shader_status(&mut self) {
+        self.shader_rebuild.loading_status = true;
+        self.rpc
+            .call("global:shader_status", "shaders:get_status", json!({}));
     }
 
     pub fn active_runner_name(&self) -> &str {
