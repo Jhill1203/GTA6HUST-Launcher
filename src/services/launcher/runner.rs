@@ -511,6 +511,35 @@ pub fn play(params: Value, ctx: &AppContext) -> ApiResult<Value> {
         spawn_log_tee_threads(stdout, stderr, play_log_path.clone(), ctx.emitter.clone());
     }
 
+    // Launch-time target monitor enforcement: Hustler creates its initial window on
+    // MONITOR_DEFAULTTOPRIMARY (no LARP_MONITOR env var), and natively adapts bounds & refresh Hz
+    // on WM_WINDOWPOSCHANGED. If the user targeted a non-primary (or explicitly chosen) display,
+    // spawn a bounded 30s background watcher that snaps the game HWND as soon as it appears.
+    let effective_target_monitor = params
+        .get("target_monitor")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .or_else(|| launcher_prefs.target_game_monitor.clone());
+
+    if let Some(ref target_dev) = effective_target_monitor {
+        let attached = crate::services::monitors::enumerate_monitors(0);
+        if let Some(target) = attached
+            .iter()
+            .find(|m| m.device_name.eq_ignore_ascii_case(target_dev))
+        {
+            if !target.is_primary || !spec.is_builtin {
+                crate::services::monitors::spawn_launch_monitor_watcher(
+                    pid,
+                    spec.watched_process_name.clone(),
+                    target.device_name.clone(),
+                    Arc::clone(&ctx.locks),
+                    ctx.emitter.clone(),
+                );
+            }
+        }
+    }
+
     // Background process monitor: keeps lock_guard + Job Object alive until child exits,
     // restores `xinput1_4.dll` if Full Vanilla, and clears self_run state.
     let locks = Arc::clone(&ctx.locks);
@@ -541,6 +570,7 @@ pub fn play(params: Value, ctx: &AppContext) -> ApiResult<Value> {
         "mode": mode.as_str(),
         "interactive_console": spec.interactive_console,
         "play_log": play_log_path.display().to_string(),
+        "target_game_monitor": effective_target_monitor,
     }))
 }
 

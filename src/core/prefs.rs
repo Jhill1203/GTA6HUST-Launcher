@@ -34,6 +34,10 @@ pub struct LauncherPrefs {
     /// User-saved graphics presets.
     #[serde(default)]
     pub graphics_presets: Vec<SavedGraphicsPreset>,
+    /// Target Windows display device name (e.g. `\\.\DISPLAY2`) for launching & snapping the game.
+    /// `None` defaults to Primary / Auto display.
+    #[serde(default)]
+    pub target_game_monitor: Option<String>,
     /// UI preferences (last view, console drawer height, expert mode toggle, etc.).
     #[serde(default = "default_ui_prefs")]
     pub ui: Value,
@@ -54,6 +58,7 @@ impl Default for LauncherPrefs {
             env_overrides: BTreeMap::new(),
             lock_larp_rr_env: false,
             graphics_presets: Vec::new(),
+            target_game_monitor: None,
             ui: default_ui_prefs(),
         }
     }

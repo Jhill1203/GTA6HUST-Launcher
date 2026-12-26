@@ -60,6 +60,7 @@ pub fn dispatch(cmd: &str, params: Value, ctx: &AppContext) -> ApiResult<Value> 
         "controls" => services::controls::handle(op, params, ctx),
         "mods" => services::mods::handle(op, params, ctx),
         "logs" => services::logs::handle(op, params, ctx),
+        "monitors" => services::monitors::handle(op, params, ctx),
         "runners" => services::runners::handle(op, params, ctx),
         _ => Err(ApiError::not_found(format!("Unknown IPC namespace: {ns}"))),
     }
@@ -356,7 +357,7 @@ mod tests {
         assert!(ctx.dirty.load(Ordering::Relaxed));
 
         // Ensure router reaches every Wave 2B stub namespace without panicking
-        for ns in ["launch", "shaders", "graphics", "controls", "mods", "logs", "runners"] {
+        for ns in ["launch", "shaders", "graphics", "controls", "mods", "logs", "monitors", "runners"] {
             let err = dispatch(&format!("{ns}:__ping_stub__"), json!({}), &ctx).unwrap_err();
             assert_eq!(err.code, crate::ipc::protocol::ErrorCode::NotFound);
         }
